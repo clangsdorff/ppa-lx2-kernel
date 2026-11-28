@@ -49,8 +49,6 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/kthread.h>
-#include <linux/kref.h>
-#include <linux/completion.h>
 #include <linux/slab.h>
 #include <linux/reboot.h>
 #include <linux/delay.h>
@@ -74,11 +72,7 @@
 #include <bsp_llt_gcov.h>
 #include "../loadm/load_image.h"
 #include "reset_balong.h"
-#include <linux/hisi/hisi_warmboot.h>
 #include <securec.h>
-
-static bool g_warmboot_modem_was_off;
-static bool g_warmboot_ccpu_started;
 /*lint --e{746, 732, 516, 958, 666} */
 static unsigned int scbakdata13_offset = 0;
 extern int bsp_sync_reset(SYNC_MODULE_E u32Module);
@@ -95,7 +89,7 @@ u32 modem_reset_fail_id_get(void)
 	return (u32)modem_reset_fail_id;
 }
 
-/* æ‰“ç‚¹invokeè°ƒç”¨name */
+/* ´òµãinvokeµ÷ÓÃname */
 static inline void cp_reset_invoke_dump(char *cb_name)
 {
     u32 slice;
@@ -138,7 +132,7 @@ s32 reset_prepare(enum MODEM_ACTION action)
 	}
 	else if (((u32)MODEM_NORMAL == global_action) ||(((u32)MODEM_POWER_OFF == global_action) && ((u32)MODEM_POWER_ON == current_action)))
 	{
-	    //å¯è¿›è¡Œreset
+	    //¿É½øĞĞreset
 	}
 	else
 	{
@@ -225,7 +219,7 @@ s32 drv_reset_cb (DRV_RESET_CB_MOMENT_E stage, int userdata)
 			(void)bsp_loadps_reset_cb(stage, 0);
 
 			ipc_modem_reset_cb(stage, 0);
-			/* åœ¨Cæ ¸drvå¯åŠ¨ä¹‹åï¼Œiccéœ€è¦å‡†å¤‡å¥½ */
+			/* ÔÚCºËdrvÆô¶¯Ö®ºó£¬iccĞèÒª×¼±¸ºÃ */
 			ccore_msg_switch_on(g_modem_reset_ctrl.multicore_msg_switch, CCORE_STATUS);
 
 			ret = bsp_rfile_reset_cb(stage, 0);
@@ -276,7 +270,7 @@ s32 invoke_reset_cb(DRV_RESET_CB_MOMENT_E stage)
 
 	reset_print_debug("(%d) @reset %d\n", ++g_reset_debug.main_stage, (u32)stage);
 
-	/*æ ¹æ®å›è°ƒå‡½æ•°ä¼˜å…ˆçº§ï¼Œè°ƒç”¨å›è°ƒå‡½æ•°*/
+	/*¸ù¾İ»Øµ÷º¯ÊıÓÅÏÈ¼¶£¬µ÷ÓÃ»Øµ÷º¯Êı*/
     while (NULL != p)
     {
         if (NULL != p->cb_info.cbfun)
@@ -303,11 +297,11 @@ s32 invoke_reset_cb(DRV_RESET_CB_MOMENT_E stage)
 s32 send_sync_msg_to_mcore(u32 reset_info, u32 *ack_val)
 {
 	s32 ret = 0;
-	/*å¦‚æœæ˜¯modemå¤„äºå¤ä½çŠ¶æ€ï¼Œåˆ™è°ƒç”¨APä¾§IPC*/
+	/*Èç¹ûÊÇmodem´¦ÓÚ¸´Î»×´Ì¬£¬Ôòµ÷ÓÃAP²àIPC*/
 	/*ap receive mabx 0,send mbx 13*/
 	rproc_msg_t tx_buffer[2] ;
 	rproc_msg_t ack_buffer[2] ;
-	/*å‘é€æ ‡å¿—ï¼Œç”¨äºLPM3ä¸Šæ¥æ”¶æ—¶è§£æ*/
+	/*·¢ËÍ±êÖ¾£¬ÓÃÓÚLPM3ÉÏ½ÓÊÕÊ±½âÎö*/
 	tx_buffer[0] = (0<<24|9<<16|3<<8);
 	tx_buffer[1] = reset_info;
 	ret = RPROC_SYNC_SEND(LPM3_RRPOC_ID, tx_buffer, 2, ack_buffer, 2);
@@ -342,7 +336,7 @@ s32 send_msg_to_hifi(DRV_RESET_CB_MOMENT_E stage)
 
 	if (MDRV_RESET_CB_BEFORE == stage)
 	{
-		/*æ¶ˆæ¯ID*/
+		/*ÏûÏ¢ID*/
         ret = bsp_reset_core_notify(BSP_HIFI, ID_AP_HIFI_CCPU_RESET_REQ, 5000, &val);
         switch(ret)
         {
@@ -373,7 +367,7 @@ s32 send_msg_to_hifi(DRV_RESET_CB_MOMENT_E stage)
         }
 	}
 
-	/* å¦‚æœæœ‰å¿…è¦ï¼Œå…¶ä»–é˜¶æ®µä¹Ÿé€šçŸ¥hifi */
+	/* Èç¹ûÓĞ±ØÒª£¬ÆäËû½×¶ÎÒ²Í¨Öªhifi */
 	cp_reset_timestamp_dump(RESET_DUMP_HIFI_END);
 	return ret;
 }
@@ -430,13 +424,13 @@ s32 do_power_off(u16 action)
 	s32 ret;
 	u32 ack_val = 0xff;
 
-	/* è®¾ç½®å¯åŠ¨æ¨¡å¼ä¸ºCæ ¸å•ç‹¬å¤ä½ */
+	/* ÉèÖÃÆô¶¯Ä£Ê½ÎªCºËµ¥¶À¸´Î» */
 	bsp_reset_bootflag_set(CCORE_IS_REBOOT);
 	g_modem_reset_ctrl.boot_mode = readl((volatile const void *)get_scbakdata13());
 	cp_reset_timestamp_dump(RESET_DUMP_POWER_OFF);
 	reset_print_debug("(%d) set boot mode:0x%x\n", ++g_reset_debug.main_stage, g_modem_reset_ctrl.boot_mode);
 
-	/* å”¤é†’ccore */
+	/* »½ĞÑccore */
     (void)bsp_sync_reset(SYNC_MODULE_RESET);
 	ret = bsp_ipc_int_send(IPC_CORE_CCORE, g_modem_reset_ctrl.ipc_send_irq_wakeup_ccore);
 	if(ret != 0)
@@ -444,7 +438,7 @@ s32 do_power_off(u16 action)
 		reset_print_err("wakeup ccore failt\n");
 	}
 
-	/* å¤ä½å‰å„ç»„ä»¶å›è°ƒ */
+	/* ¸´Î»Ç°¸÷×é¼ş»Øµ÷ */
 	cp_reset_timestamp_dump(RESET_DUMP_CB_BEFORE_START);
 	ret = invoke_reset_cb(MDRV_RESET_CB_BEFORE);
 	if(ret < 0)
@@ -454,7 +448,7 @@ s32 do_power_off(u16 action)
 	}
 	cp_reset_timestamp_dump(RESET_DUMP_CB_BEFORE_END);
 
-	/* é˜»æ­¢æ ¸é—´é€šä¿¡ */
+	/* ×èÖ¹ºË¼äÍ¨ĞÅ */
 	ccore_msg_switch_off(g_modem_reset_ctrl.multicore_msg_switch, CCORE_STATUS);
 
 	cp_reset_timestamp_dump(RESET_DUMP_SECCALL_OFF_START);
@@ -468,7 +462,7 @@ s32 do_power_off(u16 action)
 
 	reset_print_debug("(%d) switch off msg connect:%d\n", ++g_reset_debug.main_stage, g_modem_reset_ctrl.multicore_msg_switch);
 
-	/* é€šçŸ¥hifiåœæ­¢ä¸modemäº¤äº’å¹¶ç­‰å¾…hifiå¤„ç†å®Œæˆ */
+	/* Í¨ÖªhifiÍ£Ö¹Óëmodem½»»¥²¢µÈ´ıhifi´¦ÀíÍê³É */
 	ret = send_msg_to_hifi(MDRV_RESET_CB_BEFORE);
 	if(-1 == ret)
 	{
@@ -480,7 +474,7 @@ s32 do_power_off(u16 action)
 		reset_print_err("waiting wakeup reply from ccore timeout(%d)!\n", RESET_WAIT_CCORE_WAKEUP_REPLY_TIMEOUT);
 	}
 
-	/* é€šçŸ¥modem masterè¿›idleæ€,å¹¶ç­‰å¾…ccoreå›å¤ */
+	/* Í¨Öªmodem master½øidleÌ¬,²¢µÈ´ıccore»Ø¸´ */
 	if(BSP_OK != bsp_send_cp_fiq(FIQ_RESET))
 	{
 		reset_print_err("fiq trigger fail\n");
@@ -488,7 +482,7 @@ s32 do_power_off(u16 action)
 
 	ret = osl_sem_downtimeout(&(g_modem_reset_ctrl.wait_modem_master_in_idle_sem),
 		msecs_to_jiffies(RESET_WAIT_MODEM_IN_IDLE_TIMEOUT));/*lint !e713 */
-	/*ç­‰å¾…cæ ¸è¦†ç›–ç‡æ•°æ®æ”¶é›†å®Œæˆ*/
+	/*µÈ´ıcºË¸²¸ÇÂÊÊı¾İÊÕ¼¯Íê³É*/
 	gcov_ccore_save();
 	if (ret)
 	{
@@ -503,11 +497,11 @@ s32 do_power_off(u16 action)
 	ipc_modem_reset_cb(MDRV_RESET_CB_BEFORE, 0);
 	master_in_idle_timestamp_dump();
 
-	/* é€šçŸ¥m3è¿›è¡Œå¤ä½å‰è¾…åŠ©å¤„ç† */
+	/* Í¨Öªm3½øĞĞ¸´Î»Ç°¸¨Öú´¦Àí */
 	msg = RESET_INFO_MAKEUP(action, MDRV_RESET_CB_BEFORE); /*lint !e701 */
 
 
-	/* å¤ä½è§£å¤ä½modemå­ç³»ç»Ÿ */
+	/* ¸´Î»½â¸´Î»modem×ÓÏµÍ³ */
 	ret = send_sync_msg_to_mcore(msg, &ack_val);
 	if(ret)
 	{
@@ -546,8 +540,8 @@ s32 do_power_on(u16 action)
 		return RESET_ERROR;
 	}
 
-	/* Cæ ¸å’Œdspé•œåƒåŠ è½½ */
-	/* å¦‚å‡ºç°é”™è¯¯ï¼Œé‡è¯•3æ¬¡ï¼Œç›´è‡³æ¯æ¬¡éƒ½é”™è¯¯ï¼Œåˆ™å¤ä½ç³»ç»Ÿ */
+	/* CºËºÍdsp¾µÏñ¼ÓÔØ */
+	/* Èç³öÏÖ´íÎó£¬ÖØÊÔ3´Î£¬Ö±ÖÁÃ¿´Î¶¼´íÎó£¬Ôò¸´Î»ÏµÍ³ */
 	cp_reset_timestamp_dump(RESET_DUMP_LOAD_IMAGE_START);
 	for (i=0; i<RESET_RETRY_TIMES; i++)
 	{
@@ -565,7 +559,7 @@ s32 do_power_on(u16 action)
 	}
 	cp_reset_timestamp_dump(RESET_DUMP_LOAD_IMAGE_END);
 
-	/* é€šçŸ¥m3è¿›è¡Œå¤ä½ä¸­ç›¸å…³å¤„ç† */
+	/* Í¨Öªm3½øĞĞ¸´Î»ÖĞÏà¹Ø´¦Àí */
 	msg = RESET_INFO_MAKEUP(action, (u32)MDRV_RESET_RESETTING); /*lint !e701 */
 
 	ret = send_sync_msg_to_mcore(msg, &ack_val);
@@ -588,7 +582,7 @@ s32 do_power_on(u16 action)
 	cp_reset_timestamp_dump(RESET_DUMP_M3_ING_SUCCESS);
 	reset_print_debug("(%d) at reseting stage has communicated with lpm3 succeed\n", ++g_reset_debug.main_stage);
 
-	/* å¤ä½ä¸­ç›¸å…³å¤„ç†:ä¸Cæ ¸éœ€è¦äº¤äº’çš„æ¨¡å—åœ¨æ­¤é˜¶æ®µå‡†å¤‡å¥½ */
+	/* ¸´Î»ÖĞÏà¹Ø´¦Àí:ÓëCºËĞèÒª½»»¥µÄÄ£¿éÔÚ´Ë½×¶Î×¼±¸ºÃ */
 	if ((MODEM_POWER_ON == action) || (MODEM_RESET == action))
 	{
 		ccore_ipc_enable();
@@ -610,7 +604,7 @@ s32 do_power_on(u16 action)
 	}
 
 
-	/* å¤ä½åç›¸å…³å¤„ç† */
+	/* ¸´Î»ºóÏà¹Ø´¦Àí */
 	cp_reset_timestamp_dump(RESET_DUMP_CB_AFTER_START);
 	ret = invoke_reset_cb(MDRV_RESET_CB_AFTER);
 	if(ret < 0)
@@ -620,7 +614,7 @@ s32 do_power_on(u16 action)
 	}
 	cp_reset_timestamp_dump(RESET_DUMP_CB_AFTER_END);
 
-	/* å¤ä½åé€šçŸ¥M3è¿›è¡Œç›¸å…³å¤„ç† */
+	/* ¸´Î»ºóÍ¨ÖªM3½øĞĞÏà¹Ø´¦Àí */
 	msg = RESET_INFO_MAKEUP(action, MDRV_RESET_CB_AFTER); /*lint !e701 */
 
 	ret = send_sync_msg_to_mcore(msg, &ack_val);
@@ -643,7 +637,7 @@ s32 do_power_on(u16 action)
 	cp_reset_timestamp_dump(RESET_DUMP_M3_AFTER_SUCCESS);
 	reset_print_debug("(%d) after reset stage has communicated with lpm3 succeed\n", ++g_reset_debug.main_stage);
 
-	/* å°†å¯åŠ¨æ¨¡å¼ç½®å›æ™®é€šæ¨¡å¼ */
+	/* ½«Æô¶¯Ä£Ê½ÖÃ»ØÆÕÍ¨Ä£Ê½ */
 	bsp_reset_bootflag_set(CCORE_BOOT_NORMAL);
 
 	return RESET_OK;
@@ -728,7 +722,7 @@ struct reset_cb_list *sort_list_insert(struct reset_cb_list *list, struct reset_
     }
     while (NULL != curr)
     {
-        /* ç”±å°åˆ°å¤§, æŒ‰ä¼˜å…ˆçº§æ’å…¥ */
+        /* ÓÉĞ¡µ½´ó, °´ÓÅÏÈ¼¶²åÈë */
         if (curr->cb_info.priolevel > node->cb_info.priolevel)
         {
             if (head == curr)
@@ -803,7 +797,7 @@ void modem_reset_do_work(struct work_struct *work)
 	{
 		if (!wait_for_completion_timeout(&(g_modem_reset_ctrl.suspend_completion), HZ*10))
 		{
-			machine_restart("system halt"); /* è°ƒsystemError */
+			machine_restart("system halt"); /* µ÷systemError */
 			return;
 		}
 	}
@@ -817,7 +811,7 @@ void modem_power_off_do_work(struct work_struct *work)
 	{
 		if (!wait_for_completion_timeout(&(g_modem_reset_ctrl.suspend_completion), HZ*10))
 		{
-			machine_restart("system halt"); /* todo: æ˜¯å¦éœ€è¦è°ƒç”¨system_error */
+			machine_restart("system halt"); /* todo: ÊÇ·ñĞèÒªµ÷ÓÃsystem_error */
 			return;
 		}
 	}
@@ -1058,18 +1052,16 @@ int __init bsp_reset_init(void)
 	memset_s(&g_reset_debug, sizeof(struct modem_reset_debug), 0, sizeof(g_reset_debug));
 	g_reset_debug.print_sw = 1;
 
-	/* NVæ§åˆ¶æ˜¯å¦æ‰“å¼€å•ç‹¬å¤ä½åŠŸèƒ½ä»¥åŠä¸RILçš„å¯¹æ¥ */
+	/* NV¿ØÖÆÊÇ·ñ´ò¿ªµ¥¶À¸´Î»¹¦ÄÜÒÔ¼°ÓëRILµÄ¶Ô½Ó */
 	if(BSP_OK != bsp_nvm_read(NV_ID_DRV_CCORE_RESET, (u8*)&(g_modem_reset_ctrl.nv_config), sizeof(DRV_CCORE_RESET_STRU)))
 	{
 		reset_print_err("nv read fail, use default value\n");
 	}
 
 
-	g_warmboot_modem_was_off = (bsp_reset_ccore_is_reboot() != 0);
-
 	bsp_reset_bootflag_set(CCORE_BOOT_NORMAL);
 
-	/* ç½®ä¸Šacoreä¸ccoreä¹‹é—´é€šä¿¡çŠ¶æ€å¯ç”¨æ ‡è¯† */
+	/* ÖÃÉÏacoreÓëccoreÖ®¼äÍ¨ĞÅ×´Ì¬¿ÉÓÃ±êÊ¶ */
 	g_modem_reset_ctrl.multicore_msg_switch = 1;
 	g_modem_reset_ctrl.modem_action = MODEM_NORMAL;
 
@@ -1171,196 +1163,6 @@ int __init bsp_reset_init(void)
 
 	reset_print_err("ok\n");
 
-	return 0;
-}
-
-#ifdef CONFIG_IPF_SUPPORT
-extern int reset_ipf_psam_from_sys(void);
-extern int mdrv_ipf_reinit_dlreg(void);
-#else
-static inline int reset_ipf_psam_from_sys(void) { return 0; }
-static inline int mdrv_ipf_reinit_dlreg(void) { return 0; }
-#endif
-
-void hisi_warmboot_modem_mark_started(void)
-{
-	g_warmboot_ccpu_started = true;
-}
-
-static int warmboot_modem_power_off_inner(void)
-{
-	unsigned long flags;
-	bool busy = false;
-	s32 ret;
-	u32 ack_val = 0xff;
-	u32 msg;
-
-	if (!g_modem_reset_ctrl.state)
-		return 0;
-
-	spin_lock_irqsave(&g_modem_reset_ctrl.action_lock, flags);
-	if (!g_warmboot_ccpu_started) {
-		spin_unlock_irqrestore(&g_modem_reset_ctrl.action_lock, flags);
-		pr_err("warmboot: modem was never started, skip power off\n");
-		return 0;
-	}
-	if (g_modem_reset_ctrl.modem_action == MODEM_NORMAL)
-		g_modem_reset_ctrl.modem_action = MODEM_POWER_OFF;
-	else
-		busy = true;
-	spin_unlock_irqrestore(&g_modem_reset_ctrl.action_lock, flags);
-
-	pr_err("warmboot: powering off modem before jump\n");
-	ccore_ipc_disable();
-	if (busy) {
-		pr_err("warmboot: modem action %d in flight, forcing LPM3 modem off\n",
-			g_modem_reset_ctrl.modem_action);
-		ret = RESET_ERROR;
-	} else {
-		ret = do_power_off(MODEM_POWER_OFF);
-	}
-	if (ret != RESET_OK) {
-		pr_err("warmboot: do_power_off failed (%d), forcing LPM3 modem off\n",
-			ret);
-		bsp_reset_bootflag_set(CCORE_IS_REBOOT);
-		(void)bsp_sec_call(FUNC_ICC_MSG_SWITCH_OFF, 0);
-		(void)bsp_send_cp_fiq(FIQ_RESET);
-		msleep(50);
-		msg = RESET_INFO_MAKEUP(MODEM_POWER_OFF, MDRV_RESET_CB_BEFORE);
-		ret = send_sync_msg_to_mcore(msg, &ack_val);
-		pr_err("warmboot: forced LPM3 modem off ret=%d ack=0x%x\n",
-			ret, ack_val);
-	} else {
-		pr_err("warmboot: modem power_off succeeded\n");
-	}
-	return ret;
-}
-
-struct warmboot_modem_off_ctx {
-	struct kref ref;
-	struct completion done;
-	int ret;
-};
-
-static void warmboot_modem_off_ctx_release(struct kref *ref)
-{
-	kfree(container_of(ref, struct warmboot_modem_off_ctx, ref));
-}
-
-static int warmboot_modem_off_thread(void *data)
-{
-	struct warmboot_modem_off_ctx *ctx = data;
-
-	ctx->ret = warmboot_modem_power_off_inner();
-	complete(&ctx->done);
-	kref_put(&ctx->ref, warmboot_modem_off_ctx_release);
-	return 0;
-}
-
-#define WARMBOOT_MODEM_OFF_DEADLINE_MS 8000
-
-int hisi_warmboot_modem_power_off(void)
-{
-	struct warmboot_modem_off_ctx *ctx;
-	struct task_struct *task;
-	int ret;
-
-	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
-	if (ctx == NULL)
-		return -ENOMEM;
-	kref_init(&ctx->ref);
-	kref_get(&ctx->ref);
-	init_completion(&ctx->done);
-	task = kthread_create(warmboot_modem_off_thread, ctx, "modem_wb_off");
-	if (IS_ERR(task)) {
-		pr_err("warmboot: modem power off thread create failed\n");
-		kfree(ctx);
-		return PTR_ERR(task);
-	}
-	/* keep the worker on the reboot cpu so disable_nonboot_cpus never has to move it */
-	if (cpu_online(reboot_cpu))
-		kthread_bind(task, reboot_cpu);
-	wake_up_process(task);
-	if (!wait_for_completion_timeout(&ctx->done,
-		msecs_to_jiffies(WARMBOOT_MODEM_OFF_DEADLINE_MS))) {
-		pr_err("warmboot: modem power off timed out, jumping anyway\n");
-		kref_put(&ctx->ref, warmboot_modem_off_ctx_release);
-		return -ETIMEDOUT;
-	}
-	ret = ctx->ret;
-	kref_put(&ctx->ref, warmboot_modem_off_ctx_release);
-	return ret;
-}
-
-int hisi_warmboot_modem_power_on(void)
-{
-	u32 msg;
-	u32 ack_val = 0xff;
-	s32 ret;
-
-	if (!g_modem_reset_ctrl.state)
-		return -1;
-
-	pr_err("warmboot: powering on modem via LPM3 reset sequence (was_off=%d)\n",
-		g_warmboot_modem_was_off ? 1 : 0);
-	bsp_reset_bootflag_set(CCORE_IS_REBOOT);
-	ccore_ipc_disable();
-
-	if (!g_warmboot_modem_was_off) {
-		(void)bsp_sec_call(FUNC_ICC_MSG_SWITCH_OFF, 0);
-		(void)bsp_send_cp_fiq(FIQ_RESET);
-		msleep(50);
-		msg = RESET_INFO_MAKEUP(MODEM_POWER_OFF, MDRV_RESET_CB_BEFORE);
-		ret = send_sync_msg_to_mcore(msg, &ack_val);
-		pr_err("warmboot: late LPM3 modem off ret=%d ack=0x%x\n",
-			ret, ack_val);
-	}
-
-	ret = invoke_reset_cb(MDRV_RESET_CB_BEFORE);
-	pr_err("warmboot: invoke_reset_cb before ret=%d\n", ret);
-
-	ret = reset_ipf_psam_from_sys();
-	pr_err("warmboot: reset_ipf_psam_from_sys ret=%d\n", ret);
-	if (!ret) {
-		ret = mdrv_ipf_reinit_dlreg();
-		if (ret)
-			pr_err("warmboot: ipf reinit_dlreg ret=%d\n", ret);
-	}
-
-	ret = icc_channel_reset(MDRV_RESET_RESETTING, 0);
-	if (ret != RESET_OK)
-		pr_err("warmboot: icc_channel_reset ret=%d\n", ret);
-
-	ret = bsp_load_modem_images();
-	if (ret) {
-		pr_err("warmboot: bsp_load_modem_images failed: %d\n", ret);
-		bsp_reset_bootflag_set(CCORE_BOOT_NORMAL);
-		ccore_ipc_enable();
-		return ret;
-	}
-
-	msg = RESET_INFO_MAKEUP(MODEM_POWER_ON, (u32)MDRV_RESET_RESETTING);
-	ret = send_sync_msg_to_mcore(msg, &ack_val);
-	if (!ret)
-		g_warmboot_ccpu_started = true;
-	pr_err("warmboot: lpm3 modem resetting ret=%d ack=0x%x\n", ret, ack_val);
-
-	ccore_ipc_enable();
-	ret = drv_reset_cb(MDRV_RESET_RESETTING, 0);
-	if (ret < 0)
-		pr_err("warmboot: drv_reset_cb resetting ret=%d\n", ret);
-
-	ret = wait_for_ccore_reset_done(RESET_WAIT_CCPU_STARTUP_TIMEOUT);
-	pr_err("warmboot: wait_for_ccore_reset_done ret=%d\n", ret);
-
-	ret = invoke_reset_cb(MDRV_RESET_CB_AFTER);
-	pr_err("warmboot: invoke_reset_cb after ret=%d\n", ret);
-
-	msg = RESET_INFO_MAKEUP(MODEM_POWER_ON, MDRV_RESET_CB_AFTER);
-	ret = send_sync_msg_to_mcore(msg, &ack_val);
-	pr_err("warmboot: lpm3 modem after ret=%d ack=0x%x\n", ret, ack_val);
-
-	bsp_reset_bootflag_set(CCORE_BOOT_NORMAL);
 	return 0;
 }
 

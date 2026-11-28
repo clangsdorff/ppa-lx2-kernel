@@ -16,10 +16,6 @@
 #include <linux/syscalls.h>
 #include <linux/syscore_ops.h>
 #include <linux/uaccess.h>
-#include <linux/cpu.h>
-#ifdef CONFIG_HISI_POWER_OFF
-#include <linux/hisi/hisi_warmboot.h>
-#endif
 #ifdef CONFIG_HISI_SP805_WATCHDOG
 #include <linux/watchdog.h>
 #define SHUTDOWN_TIMEOUT 30
@@ -221,43 +217,14 @@ void migrate_to_reboot_cpu(void)
  */
 void kernel_restart(char *cmd)
 {
-#ifdef CONFIG_HISI_POWER_OFF
-	bool warm;
-
-	blocking_notifier_call_chain(&reboot_notifier_list, SYS_RESTART, cmd);
-	system_state = SYSTEM_RESTART;
-	usermodehelper_disable();
-	warm = hisi_warmboot_commit(cmd);
-	if (warm) {
-		hisi_warmboot_tzdriver_close_sessions();
-		hisi_warmboot_modem_power_off();
-		hisi_warmboot_save_dfx();
-		migrate_to_reboot_cpu();
-		cpu_hotplug_enable();
-		disable_nonboot_cpus();
-		if (num_online_cpus() != 1) {
-			pr_err("warmboot: cpus still online: %*pbl, retrying\n",
-			       cpumask_pr_args(cpu_online_mask));
-			disable_nonboot_cpus();
-		}
-	}
-	device_shutdown();
-	if (!warm)
-		migrate_to_reboot_cpu();
-#else
 	kernel_restart_prepare(cmd);
 	migrate_to_reboot_cpu();
-#endif
 	syscore_shutdown();
 	if (!cmd)
 		pr_emerg("Restarting system\n");
 	else
 		pr_emerg("Restarting system with command '%s'\n", cmd);
 	kmsg_dump(KMSG_DUMP_RESTART);
-#ifdef CONFIG_HISI_POWER_OFF
-	if (warm)
-		hisi_warmboot_jump();
-#endif
 	machine_restart(cmd);
 }
 EXPORT_SYMBOL_GPL(kernel_restart);
@@ -352,10 +319,7 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 	switch (cmd) {
 	case LINUX_REBOOT_CMD_RESTART:
 #ifdef CONFIG_HISI_SP805_WATCHDOG
-#ifdef CONFIG_HISI_POWER_OFF
-		if (!hisi_warmboot_is_ready())
-#endif
-			watchdog_shutdown_oneshot(SHUTDOWN_TIMEOUT);
+		watchdog_shutdown_oneshot(SHUTDOWN_TIMEOUT);
 #endif
 		kernel_restart(NULL);
 		break;
@@ -388,10 +352,7 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 			break;
 		}
 #ifdef CONFIG_HISI_SP805_WATCHDOG
-#ifdef CONFIG_HISI_POWER_OFF
-		if (!hisi_warmboot_is_ready())
-#endif
-			watchdog_shutdown_oneshot(SHUTDOWN_TIMEOUT);
+		watchdog_shutdown_oneshot(SHUTDOWN_TIMEOUT);
 #endif
 		buffer[sizeof(buffer) - 1] = '\0';
 

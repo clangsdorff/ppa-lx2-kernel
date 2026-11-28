@@ -39,7 +39,6 @@
 #include <linux/bitops.h>
 #include <linux/version.h>
 #include <linux/cpumask.h>
-#include <linux/of.h>
 #ifdef SECURITY_AUTH_ENHANCE
 #include <linux/crc32.h>
 #include <linux/hisi/secs_power_ctrl.h>
@@ -1367,10 +1366,6 @@ static int smc_svc_thread_fn(void *arg)
 		ret = smp_smc_send_func(&smc_cmd,
 			TC_NS_CMD_TYPE_NS_TO_SECURE, false);
 		tlogd("smc svc return 0x%x\n", ret);
-		if (smc_is_warmboot() && ret == TEE_ERROR_AUDIT_FAIL) {
-			tlogw("smc_svc_thread: audit fail on warmboot, exiting\n");
-			break;
-		}
 	}
 	tloge("smc_svc_thread stop ...\n");
 	return 0;
@@ -1491,18 +1486,6 @@ static int smc_init_secondary_cpus(void)
 #ifdef SECURITY_AUTH_ENHANCE
 #define ALIGN_BIT  0x3
 
-static bool g_smc_warmboot;
-
-bool smc_is_warmboot(void)
-{
-	return g_smc_warmboot;
-}
-
-struct warmboot_tee_key_backup {
-	uint32_t magic;
-	struct session_crypto_info key;
-};
-
 static void free_root_key(void)
 {
 	if (memset_s((void *)g_session_root_key, sizeof(*g_session_root_key),
@@ -1516,11 +1499,6 @@ static int get_session_root_key(void)
 {
 	int ret;
 	uint32_t *buffer = (uint32_t *)(g_cmd_data->in);
-	struct warmboot_tee_key_backup *bk;
-	const uint8_t *raw;
-	size_t i;
-	bool nonzero = false;
-
 #ifdef CONFIG_ARM64
 	if (buffer == NULL || ((uint64_t)(uintptr_t)buffer & ALIGN_BIT)) {
 #else
@@ -1535,35 +1513,9 @@ static int get_session_root_key(void)
 		tloge("No memory to store session root key\n");
 		return -ENOMEM;
 	}
-	raw = (const uint8_t *)(buffer + 1);
-	for (i = 0; i < sizeof(*g_session_root_key); i++) {
-		if (raw[i] != 0) {
-			nonzero = true;
-			break;
-		}
-	}
-	bk = (struct warmboot_tee_key_backup *)__phys_to_virt(WARMBOOT_TEE_KEY_PHYS);
-	if (nonzero) {
-		if (memcpy_s(g_session_root_key, sizeof(*g_session_root_key),
-			(void *)(buffer + 1), sizeof(*g_session_root_key))) {
-			tloge("Copy session root key from TEE failed\n");
-			ret = -EFAULT;
-			goto free_mem;
-		}
-		bk->magic = WARMBOOT_TEE_KEY_MAGIC;
-		(void)memcpy_s(&bk->key, sizeof(bk->key),
-			g_session_root_key, sizeof(*g_session_root_key));
-		__flush_dcache_area(bk, sizeof(*bk));
-	} else if (bk->magic == WARMBOOT_TEE_KEY_MAGIC) {
-		if (memcpy_s(g_session_root_key, sizeof(*g_session_root_key),
-			&bk->key, sizeof(*g_session_root_key))) {
-			tloge("Restore session root key failed\n");
-			ret = -EFAULT;
-			goto free_mem;
-		}
-		tlogi("Restored session root key across warmboot\n");
-	} else {
-		tloge("Session root key empty and no warmboot backup\n");
+	if (memcpy_s(g_session_root_key, sizeof(*g_session_root_key),
+		(void *)(buffer + 1), sizeof(*g_session_root_key))) {
+		tloge("Copy session root key from TEE failed\n");
 		ret = -EFAULT;
 		goto free_mem;
 	}
@@ -1592,65 +1544,16 @@ int smc_init_data(struct device *class_dev)
 
 	if (class_dev == NULL || IS_ERR_OR_NULL(class_dev))
 		return -ENOMEM;
-#ifdef WARMBOOT_TEE_CMD_PHYS
-	{
-		struct warmboot_tee_key_backup *bk =
-			(struct warmboot_tee_key_backup *)__phys_to_virt(WARMBOOT_TEE_KEY_PHYS);
-		bool is_warmboot = of_chosen &&
-			of_property_read_bool(of_chosen, "hisi,warmboot") &&
-			(bk->magic == WARMBOOT_TEE_KEY_MAGIC);
-
-		g_smc_warmboot = is_warmboot;
-		g_cmd_data = (tc_ns_smc_queue *)__phys_to_virt(WARMBOOT_TEE_CMD_PHYS);
-		g_cmd_phys = WARMBOOT_TEE_CMD_PHYS;
-		if (!is_warmboot) {
-			void *agent_meta = __phys_to_virt(
-				WARMBOOT_TEE_MBOX_PHYS + WARMBOOT_TEE_AGENT_META_OFF);
-
-			bk->magic = 0;
-			__flush_dcache_area(bk, sizeof(*bk));
-			if (memset_s(g_cmd_data, PAGE_SIZE, 0, PAGE_SIZE) != EOK)
-				return -EFAULT;
-			if (memset_s(agent_meta, PAGE_SIZE, 0, PAGE_SIZE) != EOK)
-				return -EFAULT;
-			__flush_dcache_area(agent_meta, PAGE_SIZE);
-		} else {
-			unsigned long busy_mask =
-				g_cmd_data->doing_bitmap[0] &
-				~g_cmd_data->out_bitmap[0] &
-				GENMASK(MAX_SMC_CMD - 1, 0);
-
-			memset((void *)g_cmd_data->in_bitmap, 0,
-			       sizeof(g_cmd_data->in_bitmap) +
-			       sizeof(g_cmd_data->doing_bitmap) +
-			       sizeof(g_cmd_data->out_bitmap) +
-			       sizeof(g_cmd_data->smc_lock));
-			/* Preserve slots GTask still holds in its private doing_bitmap */
-			g_cmd_data->in_bitmap[0] = busy_mask;
-			g_cmd_data->doing_bitmap[0] = busy_mask;
-			memset((void *)g_cmd_data->in, 0,
-			       sizeof(g_cmd_data->in));
-			memset((void *)g_cmd_data->out, 0,
-			       sizeof(g_cmd_data->out));
-			__flush_dcache_area(g_cmd_data, PAGE_SIZE);
-			tloge("warmboot: preserved busy smc bitmap=0x%lx\n",
-			      busy_mask);
-		}
-	}
-#else
 	g_cmd_data = (tc_ns_smc_queue *)(uintptr_t)__get_free_page(
 		GFP_KERNEL | __GFP_ZERO);
 	if (g_cmd_data == NULL)
 		return -ENOMEM;
 
 	g_cmd_phys = virt_to_phys(g_cmd_data);
-#endif
-	if (!g_smc_warmboot) {
-		/* Send the allocated buffer to TrustedCore for init */
-		if (smc_set_cmd_buffer()) {
-			ret = -EINVAL;
-			goto free_mem;
-		}
+	/* Send the allocated buffer to TrustedCore for init */
+	if (smc_set_cmd_buffer()) {
+		ret = -EINVAL;
+		goto free_mem;
 	}
 	if (smc_init_secondary_cpus()) {
 		ret = -EINVAL;
@@ -1696,9 +1599,7 @@ free_siq_worker:
 	kthread_stop(g_siq_thread);
 	g_siq_thread = NULL;
 free_mem:
-#ifndef WARMBOOT_TEE_CMD_PHYS
 	free_page((unsigned long)(uintptr_t)g_cmd_data);
-#endif
 	g_cmd_data = NULL;
 #ifdef SECURITY_AUTH_ENHANCE
 	if (!IS_ERR_OR_NULL(g_session_root_key))
@@ -1709,10 +1610,6 @@ free_mem:
 
 int init_smc_svc_thread(void)
 {
-	if (smc_is_warmboot()) {
-		tloge("warmboot: SET_SERVE_CMD already active in TEE, no svc thread\n");
-		return 0;
-	}
 	g_smc_svc_thread = kthread_create(smc_svc_thread_fn, NULL,
 		"smc_svc_thread");
 	if (unlikely(IS_ERR_OR_NULL(g_smc_svc_thread))) {
