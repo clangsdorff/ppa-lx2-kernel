@@ -35,7 +35,6 @@ def main(stock, kernel, out):
     hdr = bytearray(d[:ps])
     struct.pack_into('<I', hdr, 8, len(k))
     cmd = bytes(hdr[64:576])
-    cmd = cmd.replace(b'androidboot.selinux=enforcing', b'androidboot.selinux=permissive')
     assert cmd[512:].strip(b'\0') == b''
     cmd = cmd[:512]
     hdr[64:576] = cmd
