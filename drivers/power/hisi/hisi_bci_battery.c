@@ -1312,7 +1312,7 @@ static int hisi_bci_battery_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
 		di->bat_current = hisi_get_battery_current();
-		val->intval = di->bat_current;
+		val->intval = di->bat_current * 1000;
 		break;
 	case POWER_SUPPLY_PROP_TEMP:
 #ifdef CONFIG_HLTHERM_RUNTEST
@@ -1342,11 +1342,13 @@ static int hisi_bci_battery_get_property(struct power_supply *psy,
 		val->intval = di->bat_rm;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY_FCC:
-	case POWER_SUPPLY_PROP_CHARGE_FULL:
 		val->intval = di->bat_fcc * hw_battery_get_series_num();
 		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+		val->intval = di->bat_fcc * hw_battery_get_series_num() * 1000;
+		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-		val->intval = di->bat_design_fcc;
+		val->intval = di->bat_design_fcc * 1000;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
 		val->intval = di->bat_max_volt;
