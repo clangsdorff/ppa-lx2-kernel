@@ -93,7 +93,7 @@ static void iomt_latency_log_show(
 	 * for perfmance, if modify IOMT_LATENCY_GAP_ARRAY_SIZE,
 	 * must be modify the below format string
 	 */
-	pr_info("[IO_LATENCY_SCATTER]%s/%u: "
+	pr_debug("[IO_LATENCY_SCATTER]%s/%u: "
 		"%lu:[%lu/%lu/%lu],%lu:[%lu/%lu/%lu],"
 		"%lu:[%lu/%lu/%lu],%lu:[%lu/%lu/%lu],"
 		"%lu:[%lu/%lu/%lu],%lu:[%lu/%lu/%lu],"

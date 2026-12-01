@@ -92,7 +92,7 @@ int charge_check_input_dpm_state(void)
 int charge_check_charger_plugged(void)
 {
 	if (!g_ops || !g_ops->check_charger_plugged) {
-		hwlog_err("g_charge_ops or check_charger_plugged is null\n");
+		hwlog_debug("g_charge_ops or check_charger_plugged is null\n");
 		return -1;
 	}
 

@@ -112,7 +112,7 @@ int ycable_is_support(void)
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return 0;
 	}
 
@@ -124,7 +124,7 @@ enum ycable_status ycable_get_status(void)
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return YCABLE_UNKNOW;
 	}
 
@@ -136,7 +136,7 @@ int ycable_get_input_current(void)
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return YCABLE_CURR_0MA;
 	}
 
@@ -148,7 +148,7 @@ int ycable_get_charge_current(void)
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return YCABLE_CURR_0MA;
 	}
 
@@ -262,7 +262,7 @@ bool ycable_is_with_charger(void)
 	bool charge_connect = false;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return false;
 	}
 
@@ -286,7 +286,7 @@ static void ycable_monitor_work(struct work_struct *work)
 	enum ycable_id_status id_status = YCABLE_ID_LOW_INVALID;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return;
 	}
 
@@ -341,7 +341,7 @@ static int ycable_usb_notifier_call(struct notifier_block *nb,
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return NOTIFY_OK;
 	}
 
@@ -376,7 +376,7 @@ void ycable_init_devoff_completion(void)
 	struct ycable_info *di = g_ycable;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return;
 	}
 
@@ -390,7 +390,7 @@ int ycable_handle_otg_event(enum otg_dev_event_type event_type, bool need_wait)
 	unsigned long timeout;
 
 	if (!di) {
-		hwlog_err("di is null\n");
+		hwlog_debug("di is null\n");
 		return ret;
 	}
 

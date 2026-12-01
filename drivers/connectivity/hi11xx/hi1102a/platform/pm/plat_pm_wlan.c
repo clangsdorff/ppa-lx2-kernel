@@ -243,9 +243,7 @@ oal_int32 wlan_pm_disallow_sleep_callback(void *data)
 {
     struct wlan_pm_s *pst_wlan_pm = (struct wlan_pm_s *)data;
 
-    if (oal_print_rate_limit(PRINT_RATE_SECOND)) { /* 1s打印一次 */
-        oal_print_hi11xx_log(HI11XX_LOG_INFO, "sleep request dev disalow, device busy");
-    }
+    oal_print_hi11xx_log(HI11XX_LOG_DBG, "sleep request dev disalow, device busy");
 
     pst_wlan_pm->ul_sleep_stage = SLEEP_DISALLOW_RCV;
     OAL_COMPLETE(&pst_wlan_pm->st_sleep_request_ack);
@@ -1276,7 +1274,7 @@ wakeup_again:
     wlan_pm_idle_sleep_vote(DISALLOW_IDLESLEEP);
 
     OAL_INIT_COMPLETION(&pst_wlan_pm->st_wakeup_done);
-    oal_print_hi11xx_log(HI11XX_LOG_INFO, "wait bus wakeup");
+    oal_print_hi11xx_log(HI11XX_LOG_DBG, "wait bus wakeup");
 
     /* wait for bus wakeup */
     ret = down_timeout(&pst_bus->sr_wake_sema, 6 * HZ);
@@ -1294,7 +1292,7 @@ wakeup_again:
         oal_wlan_gpio_intr_enable(HBUS_TO_DEV(pst_wlan_pm->pst_bus), OAL_FALSE);
         oal_atomic_set(&wakeup_dev_wait_ack, 1);
         oal_wlan_gpio_intr_enable(HBUS_TO_DEV(pst_wlan_pm->pst_bus), OAL_TRUE);
-        oal_print_hi11xx_log(HI11XX_LOG_INFO, "wifi wakeup cmd send,wakelock cnt %lu",
+        oal_print_hi11xx_log(HI11XX_LOG_DBG, "wifi wakeup cmd send,wakelock cnt %lu",
                              pst_wlan_pm->pst_bus->st_bus_wakelock.lock_count);
         ret = hcc_bus_wakeup_request(pst_wlan_pm->pst_bus);
         if (ret != OAL_SUCC) {
@@ -1345,7 +1343,7 @@ wakeup_again:
         /* set sdio register */
         oal_wlan_gpio_intr_enable(HBUS_TO_DEV(pst_wlan_pm->pst_bus), OAL_FALSE);
 
-        oal_print_hi11xx_log(HI11XX_LOG_INFO, "wifi wakeup cmd send,wakelock cnt %lu",
+        oal_print_hi11xx_log(HI11XX_LOG_DBG, "wifi wakeup cmd send,wakelock cnt %lu",
                              pst_wlan_pm->pst_bus->st_bus_wakelock.lock_count);
         ret = hcc_bus_wakeup_request(pst_wlan_pm->pst_bus);
         if (ret != OAL_SUCC) {
@@ -1460,7 +1458,7 @@ wakeup_again:
 
     time_stop = ktime_get();
     trans_us = (oal_uint64)ktime_to_us(ktime_sub(time_stop, time_start));
-    oal_print_hi11xx_log(HI11XX_LOG_INFO, "wakeup dev succ, cost %llu us", trans_us);
+    oal_print_hi11xx_log(HI11XX_LOG_DBG, "wakeup dev succ, cost %llu us", trans_us);
     return OAL_SUCC;
 wakeup_fail:
     DECLARE_DFT_TRACE_KEY_INFO("wlan_wakeup_fail", OAL_DFT_TRACE_FAIL);
@@ -1812,7 +1810,7 @@ void wlan_pm_sleep_work(oal_work_stru *pst_worker)
         goto fail_sleep;
     }
 
-    oal_print_hi11xx_log(HI11XX_LOG_INFO, "sleep request send!");
+    oal_print_hi11xx_log(HI11XX_LOG_DBG, "sleep request send!");
     up(&pst_wlan_pm->pst_bus->rx_sema);
 
     ul_ret = oal_wait_for_completion_timeout(&pst_wlan_pm->st_sleep_request_ack,
@@ -1839,10 +1837,8 @@ void wlan_pm_sleep_work(oal_work_stru *pst_worker)
         pst_wlan_pm->ul_wlan_dev_state = HOST_ALLOW_TO_SLEEP;
 
         l_ret = hcc_bus_sleep_request(pst_wlan_pm->pst_bus);
-        if (oal_print_rate_limit(PRINT_RATE_SECOND)) { /* 1s打印一次 */
-            oal_print_hi11xx_log(HI11XX_LOG_INFO, "wifi sleep cmd send ,wakelock cnt %lu",
-                                 pst_wlan_pm->pst_bus->st_bus_wakelock.lock_count);
-        }
+        oal_print_hi11xx_log(HI11XX_LOG_DBG, "wifi sleep cmd send ,wakelock cnt %lu",
+                             pst_wlan_pm->pst_bus->st_bus_wakelock.lock_count);
         if (l_ret != OAL_SUCC) {
             for (uc_retry = 0; uc_retry < WLAN_SDIO_MSG_RETRY_NUM; uc_retry++) {
                 msleep(10);
@@ -2147,7 +2143,7 @@ void wlan_pm_deepsleep_delay_timeout(unsigned long data)
 
     oal_wake_unlock(&pm_data->st_deepsleep_wakelock);
 
-    oal_print_hi11xx_log(HI11XX_LOG_INFO, "wlan_pm_deepsleep_delay_timeout release wakelock....%lu",
+    oal_print_hi11xx_log(HI11XX_LOG_DBG, "wlan_pm_deepsleep_delay_timeout release wakelock....%lu",
                          pm_data->st_deepsleep_wakelock.lock_count);
 
     if (pm_data->st_deepsleep_wakelock.lock_count != 0) {

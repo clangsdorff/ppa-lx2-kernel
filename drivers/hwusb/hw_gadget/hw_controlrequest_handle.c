@@ -96,7 +96,7 @@ static int hw_ep0_handler(struct usb_composite_dev *cdev,
 	case USB_DIR_IN:
 		switch (ctrl->bRequest) {
 		case USB_REQ_VENDOR_PCINFO:
-			pr_info("pcinfo value: %d index: %d length: %d\n",
+			pr_debug("pcinfo value: %d index: %d length: %d\n",
 				w_value, w_index, w_length);
 			hw_usb_handle_pcinfo(w_value, w_index, w_length);
 			break;

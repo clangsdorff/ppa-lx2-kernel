@@ -192,7 +192,7 @@ void hw_usb_handle_pcinfo(u16 w_value, u16 w_index, u16 w_length)
 	if (!ret)
 		schedule_work(&send_data_work);
 	else
-		pr_err("parse pcinfo error\n");
+		pr_debug("parse pcinfo error\n");
 }
 EXPORT_SYMBOL(hw_usb_handle_pcinfo);
 
