@@ -1,99 +1,96 @@
-/*
- * fingerprint.h
- *
- * fingerprint driver
- *
- * Copyright (c) 2012-2019 Huawei Technologies Co., Ltd.
- *
- * This software is licensed under the terms of the GNU General Public
- * License version 2, as published by the Free Software Foundation, and
- * may be copied, distributed, and modified under those terms.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- *
- */
+/* SPDX-License-Identifier: GPL-2.0 */
 #ifndef LINUX_SPI_FINGERPRINT_H
 #define LINUX_SPI_FINGERPRINT_H
 
 #include <huawei_platform/log/hw_log.h>
-#include <linux/mutex.h>
 #include <linux/cdev.h>
+#include <linux/mutex.h>
 #include <linux/pm_wakeup.h>
-
-#define EVENT_CTS_HOME	172
-#define EVENT_HOLD	28
-#define EVENT_CLICK	174
-#define EVENT_DCLICK	111
-#define EVENT_UP	103
-#define EVENT_DOWN	108
-#define EVENT_LEFT	105
-#define EVENT_RIGHT	106
-#define EVENT_FINGER_UP     113
-#define EVENT_FINGER_DOWN   117
-#define EVENT_FINGER_IDENTIFY   118
-#define EVENT_IDENTIFY_END   119
-#define EVENT_FINGER_ENROLL   120
-
-#define FP_KEY_MIN  0
-#define FP_KEY_MAX  255
-
-#define FP_MAX_MODULE_INFO_LEN      5
-#define FP_MAX_SENSOR_ID_LEN        20
-#define FP_MAX_CHIP_INFO_LEN        50
-#define FP_DEFAULT_INFO_LEN         3
-#define FP_RETURN_SUCCESS           0
-
-#define NAVIGATION_ADJUST_NOREVERSE 0
-#define NAVIGATION_ADJUST_REVERSE 1
-#define NAVIGATION_ADJUST_NOTURN 0
-#define NAVIGATION_ADJUST_TURN90 90
-#define NAVIGATION_ADJUST_TURN180 180
-#define NAVIGATION_ADJUST_TURN270 270
-
-#define FPC_TTW_HOLD_TIME 1000
-#define FP_DEV_NAME      "fingerprint"
-#define FP_CLASS_NAME    "fpsensor"
-#define FP_IOC_MAGIC     'f'  /* define magic number */
+#include <linux/regulator/consumer.h>
+#include <linux/wait.h>
 #if defined(CONFIG_FB)
-#define FP_UNBLANK_NOTIFY_ENABLE  1
-#define FP_UNBLANK_NOTIFY_DISABLE 0
+#include <linux/notifier.h>
 #endif
-/* define commands */
-#define FP_IOC_CMD_ENABLE_IRQ	      _IO(FP_IOC_MAGIC, 1)
-#define FP_IOC_CMD_DISABLE_IRQ	      _IO(FP_IOC_MAGIC, 2)
-#define FP_IOC_CMD_SEND_UEVENT	      _IO(FP_IOC_MAGIC, 3)
-#define FP_IOC_CMD_GET_IRQ_STATUS     _IO(FP_IOC_MAGIC, 4)
-#define FP_IOC_CMD_SET_WAKELOCK_STATUS  _IO(FP_IOC_MAGIC, 5)
-#define FP_IOC_CMD_SEND_SENSORID      _IO(FP_IOC_MAGIC, 6)
-#define FP_IOC_CMD_SET_IPC_WAKELOCKS      _IO(FP_IOC_MAGIC, 7)
-#define FP_IOC_CMD_CHECK_HBM_STATUS      _IO(FP_IOC_MAGIC, 8)
-#define FP_IOC_CMD_RESET_HBM_STATUS      _IO(FP_IOC_MAGIC, 9)
-#define FP_IOC_CMD_SET_POWEROFF     _IO(FP_IOC_MAGIC, 10)
-#define FP_IOC_CMD_GET_BIGDATA     _IO(FP_IOC_MAGIC, 11)
-#define FP_IOC_CMD_SEND_SENSORID_UD      _IO(FP_IOC_MAGIC, 12)
-#define FP_IOC_CMD_NOTIFY_DISPLAY_FP_DOWN_UD  _IO(FP_IOC_MAGIC, 13)
-#define FP_IOC_CMD_SET_POWERON      _IO(FP_IOC_MAGIC, 14)
 
-#define MAX_SENSOR_ID_UD_LENGTH 20
-#define FP_POWER_LDO_VOLTAGE    3300000
-#define FP_POWER_ENABLE         1
-#define FP_POWER_DISABLE        0
-#define IRQ_DISABLE 0
-#define IRQ_ENABLE 1
-#define MAX_MODULE_ID_LEN 64
-#define MAX_MODULE_ID_UD_LEN 64
-#define DECIMAL_BASE 10
-#define IRQ_GPIO_LOW 0
-#define IRQ_GPIO_HIGH 1
-#define GPIO_NUM_PER_GROUP 8
-#define MAX_EXT_LDO_NAME_LEN 32
-#define MAX_PRODUCT_NAME_LEN 20
-#define MAX_IDEV_NAME_LEN 32
-#define GPIO_LOW_LEVEL 0
-#define GPIO_HIGH_LEVEL 1
+struct attribute_group;
+struct input_dev;
+struct pinctrl;
+struct pinctrl_state;
+struct platform_device;
+struct silead_ctx;
+
+#define EVENT_CTS_HOME		172
+#define EVENT_HOLD		28
+#define EVENT_CLICK		174
+#define EVENT_DCLICK		111
+#define EVENT_UP		103
+#define EVENT_DOWN		108
+#define EVENT_LEFT		105
+#define EVENT_RIGHT		106
+#define EVENT_FINGER_UP		113
+#define EVENT_FINGER_DOWN	117
+#define EVENT_FINGER_IDENTIFY	118
+#define EVENT_IDENTIFY_END	119
+#define EVENT_FINGER_ENROLL	120
+
+#define FP_KEY_MIN		0
+#define FP_KEY_MAX		255
+
+#define FP_MAX_MODULE_INFO_LEN	5
+#define FP_MAX_SENSOR_ID_LEN	20
+#define FP_MAX_CHIP_INFO_LEN	50
+#define FP_DEFAULT_INFO_LEN	3
+#define FP_RETURN_SUCCESS	0
+
+#define NAVIGATION_ADJUST_NOREVERSE	0
+#define NAVIGATION_ADJUST_REVERSE	1
+#define NAVIGATION_ADJUST_NOTURN	0
+#define NAVIGATION_ADJUST_TURN90	90
+#define NAVIGATION_ADJUST_TURN180	180
+#define NAVIGATION_ADJUST_TURN270	270
+
+#define FPC_TTW_HOLD_TIME	1000
+#define FP_DEV_NAME		"fingerprint"
+#define FP_CLASS_NAME		"fpsensor"
+#define FP_IOC_MAGIC		'f'
+
+#if defined(CONFIG_FB)
+#define FP_UNBLANK_NOTIFY_ENABLE	1
+#define FP_UNBLANK_NOTIFY_DISABLE	0
+#endif
+
+#define FP_IOC_CMD_ENABLE_IRQ			_IO(FP_IOC_MAGIC, 1)
+#define FP_IOC_CMD_DISABLE_IRQ			_IO(FP_IOC_MAGIC, 2)
+#define FP_IOC_CMD_SEND_UEVENT			_IO(FP_IOC_MAGIC, 3)
+#define FP_IOC_CMD_GET_IRQ_STATUS		_IO(FP_IOC_MAGIC, 4)
+#define FP_IOC_CMD_SET_WAKELOCK_STATUS		_IO(FP_IOC_MAGIC, 5)
+#define FP_IOC_CMD_SEND_SENSORID		_IO(FP_IOC_MAGIC, 6)
+#define FP_IOC_CMD_SET_IPC_WAKELOCKS		_IO(FP_IOC_MAGIC, 7)
+#define FP_IOC_CMD_CHECK_HBM_STATUS		_IO(FP_IOC_MAGIC, 8)
+#define FP_IOC_CMD_RESET_HBM_STATUS		_IO(FP_IOC_MAGIC, 9)
+#define FP_IOC_CMD_SET_POWEROFF			_IO(FP_IOC_MAGIC, 10)
+#define FP_IOC_CMD_GET_BIGDATA			_IO(FP_IOC_MAGIC, 11)
+#define FP_IOC_CMD_SEND_SENSORID_UD		_IO(FP_IOC_MAGIC, 12)
+#define FP_IOC_CMD_NOTIFY_DISPLAY_FP_DOWN_UD	_IO(FP_IOC_MAGIC, 13)
+#define FP_IOC_CMD_SET_POWERON			_IO(FP_IOC_MAGIC, 14)
+
+#define MAX_SENSOR_ID_UD_LENGTH	20
+#define FP_POWER_LDO_VOLTAGE	3300000
+#define FP_POWER_ENABLE		1
+#define FP_POWER_DISABLE	0
+#define IRQ_DISABLE		0
+#define IRQ_ENABLE		1
+#define MAX_MODULE_ID_LEN	64
+#define MAX_MODULE_ID_UD_LEN	64
+#define DECIMAL_BASE		10
+#define IRQ_GPIO_LOW		0
+#define IRQ_GPIO_HIGH		1
+#define GPIO_NUM_PER_GROUP	8
+#define MAX_EXT_LDO_NAME_LEN	32
+#define MAX_PRODUCT_NAME_LEN	20
+#define MAX_IDEV_NAME_LEN	32
+#define GPIO_LOW_LEVEL		0
+#define GPIO_HIGH_LEVEL		1
 
 enum module_vendor_info {
 	MODULEID_LOW = 0,
@@ -133,12 +130,10 @@ enum fp_irq_source {
 	USE_TP_IRQ,
 };
 
-/* Defined in vendor/huawei/chipset_common/devkit/tpkit/huawei_ts_kit.h */
 enum ts_notify_event_type {
-	TS_PEN_OUT_RANGE = 0,   /* pen out of range */
-	TS_PEN_IN_RANGE,        /* pen in range */
-
-	TS_EVENT_MAX,           /* max event type */
+	TS_PEN_OUT_RANGE = 0,
+	TS_PEN_IN_RANGE,
+	TS_EVENT_MAX,
 };
 
 struct fingerprint_bigdata {
@@ -147,21 +142,26 @@ struct fingerprint_bigdata {
 	int cpu_wakeup_time;
 };
 
+struct fp_sensor_info {
+	unsigned int sensor_id;
+	const char *sensor_name;
+};
+
 struct fp_data {
 	struct device *dev;
-	struct cdev   cdev;
-	struct class  *class;
+	struct cdev cdev;
+	struct class *class;
 	struct device *device;
-	dev_t         devno;
+	dev_t devno;
 	struct platform_device *pf_dev;
 	unsigned long finger_num;
 	unsigned int nav_stat;
 	struct wakeup_source ttw_wl;
 	int irq_gpio;
-	int cs0_gpio; /* UG */
-	int cs1_gpio; /* UD */
-	int rst_gpio; /* UG */
-	int rst1_gpio; /* UD */
+	int cs0_gpio;
+	int cs1_gpio;
+	int rst_gpio;
+	int rst1_gpio;
 	int power_en_gpio;
 	int module_id_gpio;
 	char extern_ldo_name[MAX_EXT_LDO_NAME_LEN];
@@ -204,37 +204,41 @@ struct fp_data {
 	int dvdd_vol;
 	int poweroff_scheme;
 	int poweroff_scheme_dvdd;
+	struct regulator *ex_regulator;
+	struct regulator *dvdd_regulator;
+	struct silead_ctx *silead;
 #if defined(CONFIG_FB)
 	struct notifier_block fb_fp_notify;
 	unsigned int notify_enable;
 #endif
 };
 
-#ifdef CONFIG_LLT_TEST
-struct LLT_fingprint_ops {
-	ssize_t (*irq_get)(struct device *device,
-		struct device_attribute *attribute, char *buffer);
-	irqreturn_t (*fingerprint_irq_handler)(int irq, void *handle);
-	int (*fingerprint_request_named_gpio)(struct fp_data *fingerprint,
-		const char *label, int *gpio);
-	int (*fingerprint_open)(struct inode *inode, struct file *file);
-	int (*fingerprint_get_irq_status)(struct fp_data *fingerprint);
-	long (*fingerprint_ioctl)(struct file *file, unsigned int cmd,
-		unsigned long arg);
-	int (*fingerprint_reset_gpio_init)(struct fp_data *fingerprint);
-	int (*finerprint_get_module_info)(struct fp_data *fingerprint);
-	int (*fingerprint_probe)(struct platform_device *pdev);
-	int (*fingerprint_remove)(struct platform_device *pdev);
-};
-extern struct LLT_fingprint_ops LLT_fingerprint;
-#endif
+/* Internal helpers shared across fingerprint driver compilation units */
+int fp_parse_dts(struct device *dev, struct fp_data *fp);
+int fp_reset_gpio_init(struct fp_data *fp);
+int fp_read_module_vendor(struct fp_data *fp);
+void fp_power_init(struct fp_data *fp);
+void fp_power_remove(struct fp_data *fp);
+void fp_apply_custom_timing(struct fp_data *fp);
+void fp_sensor_poweron(struct fp_data *fp, int ldo_type);
+void fp_sensor_poweroff(struct fp_data *fp, int ldo_type);
+
+void fp_irq_enable(struct fp_data *fp);
+void fp_irq_disable(struct fp_data *fp);
+int fp_get_irq_status(struct fp_data *fp);
+int fp_get_tui_irq_level(struct fp_data *fp);
+int tui_fp_notify(void);
+
+extern const struct attribute_group fp_attr_group;
 
 #if defined(CONFIG_HUAWEI_DSM)
-struct fp_sensor_info {
-	unsigned int sensor_id;
-	char sensor_name[FP_MAX_SENSOR_ID_LEN];
-};
+void fp_dsm_init(void);
+void fp_dsm_update_vendor_info(struct fp_data *fp);
+void fp_dsm_notify_probe_fail(int ret);
+#else
+static inline void fp_dsm_init(void) {}
+static inline void fp_dsm_update_vendor_info(struct fp_data *fp) {}
+static inline void fp_dsm_notify_probe_fail(int ret) {}
 #endif
 
 #endif
-
