@@ -110,7 +110,7 @@ struct silead_ctx {
 	u8 *cap_buf;
 };
 
-/* Module parameters exposed under /sys/module/fingerprint/parameters/ */
+/* Module parameters exposed under /sys/module/silead_spi/parameters/ */
 extern int sil_spi_mhz;
 extern int sil_rd_chunk;
 extern int sil_hdr3_prime;
