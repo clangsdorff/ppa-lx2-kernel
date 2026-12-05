@@ -803,6 +803,8 @@ struct devkmsg_user {
 	char buf[CONSOLE_EXT_LOG_MAX];
 };
 
+static atomic_t devkmsg_boosted = ATOMIC_INIT(0);
+
 static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 {
 	char *buf, *line;
@@ -860,6 +862,12 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 			line = endp;
 		}
 	}
+
+	/* the console drops below err, but bpf loader and netd1shot lines explain a bootloop */
+	if (level > LOGLEVEL_ERR &&
+	    (strstr(current->comm, "bpfl") || strstr(line, "netd1shot")) &&
+	    atomic_inc_return(&devkmsg_boosted) <= 300)
+		level = LOGLEVEL_ERR;
 
 	printk_emit(facility, level, NULL, 0, "%s", line);
 	kfree(buf);
