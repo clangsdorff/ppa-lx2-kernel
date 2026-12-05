@@ -361,7 +361,7 @@ static void cmdq_sqscmd_idle_tmr(struct cmdq_host *cq_host, struct mmc_host *mmc
 		cmdq_writel(cq_host, CMDQ_SEND_STATUS_CQSSC1, CQSSC1);
 }
 
-static int cmdq_enable_interrupts(struct mmc_host *mmc)
+static void cmdq_enable_interrupts(struct mmc_host *mmc)
 {
 	struct cmdq_host *cq_host = mmc_cmdq_private(mmc);
 
