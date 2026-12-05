@@ -236,7 +236,7 @@ static ssize_t himax_diag_show(struct device *dev,struct device_attribute *attr,
 	uint16_t mutual_num = 0;
 	int dsram_type = 0;
 
-	int loop_j = 0;;
+	int loop_j = 0;
 	unsigned int index = 0;
 	uint8_t *info_data;
 	int16_t new_data = 0;

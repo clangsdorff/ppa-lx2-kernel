@@ -16,7 +16,6 @@ void set_lcd_bias_dev_flag(void)
 
 int lcdkit_get_backlight_ic_name(char* buf, int len)
 {
-    int ret = 0;
     struct device_node* np = NULL;
     char *tmp_name = NULL;
     int name_len = 0;

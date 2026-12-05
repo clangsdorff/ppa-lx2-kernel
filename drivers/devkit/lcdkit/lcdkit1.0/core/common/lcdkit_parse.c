@@ -187,7 +187,7 @@ int lcdkit_parse_dcs_cmds(struct device_node *np, const char *cmd_key,
     }
 
     pcmds->cmd_cnt = cnt;
-    pcmds->buf = buf;
+    pcmds->buf = (char *)buf;
     pcmds->blen = buflen;
 
     bp = buf;
@@ -637,7 +637,7 @@ void lcdkit_parse_panel_dts(struct device_node* np)
         ret = lcdkit_parse_dcs_cmds(np, "hw,lcdkit-panel-checksum-enable-command", "hw,lcdkit-panel-checksum-enable-command-state",  &lcdkit_info.panel_infos.checksum_enable_cmds);
         ret = lcdkit_parse_dcs_cmds(np, "hw,lcdkit-panel-checksum-disable-command", "hw,lcdkit-panel-checksum-disable-command-state",  &lcdkit_info.panel_infos.checksum_disable_cmds);
         ret = lcdkit_parse_arrays_data(np, "hw,lcdkit-panel-checksum-value", &lcdkit_info.panel_infos.checksum_value);
-        ret = lcdkit_parse_arrays_data(np, "hw,lcdkit-panel-checksum-read-again", &lcdkit_info.panel_infos.checksum_read_again);
+        OF_PROPERTY_READ_U8_DEFAULT(np, "hw,lcdkit-panel-checksum-read-again", &lcdkit_info.panel_infos.checksum_read_again, 0);
         if (lcdkit_info.panel_infos.checksum_second_part_support) {
             ret = lcdkit_parse_dcs_cmds(np, "hw,lcdkit-panel-checksum-enter-second-part-command", "hw,lcdkit-panel-checksum-enter-second-part-command-state",  &lcdkit_info.panel_infos.checksum_enter_second_part_cmds);
         }

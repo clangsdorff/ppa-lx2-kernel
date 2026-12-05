@@ -618,10 +618,6 @@ static int jdi_panel_write(struct hisi_fb_data_type* hisifd)
     char page2a[2] = {0xff, 0x2a};
     char cmd1[2] = {0xff, 0x10};
     char reg_fb[2] = {0xfb, 0x01};
-    reg_32[1] = read_temp[0];
-    reg_33[1] = read_temp[1];
-    reg_34[1] = read_temp[2];
-
     struct dsi_cmd_desc lcd_reg_32_cmds[] = {
         {DTYPE_DCS_WRITE1, 0, 10, WAIT_TYPE_US,
             sizeof(reg_32), reg_32},
@@ -647,6 +643,10 @@ static int jdi_panel_write(struct hisi_fb_data_type* hisifd)
         {DTYPE_DCS_WRITE1, 0, 10, WAIT_TYPE_US,
             sizeof(cmd1), cmd1},
     };
+
+    reg_32[1] = read_temp[0];
+    reg_33[1] = read_temp[1];
+    reg_34[1] = read_temp[2];
     /*switch page2a*/
     mipi_dsi_cmds_tx(lcd_page2a_cmds, \
         ARRAY_SIZE(lcd_page2a_cmds), hisifd->mipi_dsi0_base);
@@ -675,7 +675,6 @@ static int jdi_panel_read(void)
     char reg_90[] = {0x90};
     char reg_91[] = {0x91};
     char page20[2] = {0xff, 0x20};
-    char page2a[2] = {0xff, 0x2a};
     char reg_fb[2] = {0xfb, 0x01};
     struct hisi_fb_data_type *hisifd = NULL;
     char cmd1[2] = {0xff, 0x10};
@@ -2655,7 +2654,6 @@ static ssize_t lcdkit_snd_mipi_clk_cmd_store(struct platform_device *pdev, uint3
 {
 	ssize_t ret = 0;
 	struct hisi_fb_data_type *hisifd = NULL;
-	struct hisi_panel_info *pinfo = NULL;
 	struct lcdkit_dsi_panel_cmds* snd_cmds = NULL;
 
 	if (NULL == pdev)
