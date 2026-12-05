@@ -3810,9 +3810,15 @@ static bool bpf_skb_is_valid_access(int off, int size, enum bpf_access_type type
 {
 	const int size_default = sizeof(__u32);
 
-	/* data_meta and later fields have no backing here, sk is cg_skb only */
-	if (off < 0 || off >= offsetof(struct __sk_buff, data_meta))
-		return false;
+	/* data_meta and later fields have no backing here except a gso_segs
+	 * read, sk is cg_skb only
+	 */
+	if (off < 0 || off >= offsetof(struct __sk_buff, data_meta)) {
+		if (off < offsetof(struct __sk_buff, gso_segs) ||
+		    off >= offsetofend(struct __sk_buff, gso_segs) ||
+		    type == BPF_WRITE)
+			return false;
+	}
 
 	/* The verifier guarantees that size > 0. */
 	if (off % size != 0)
@@ -4533,6 +4539,29 @@ static u32 bpf_convert_ctx_access(enum bpf_access_type type,
 		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(struct sk_buff, sk),
 				      si->dst_reg, si->src_reg,
 				      offsetof(struct sk_buff, sk));
+		break;
+
+	case offsetof(struct __sk_buff, gso_segs):
+		/* si->dst_reg = skb_shinfo(SKB); */
+#ifdef NET_SKBUFF_DATA_USES_OFFSET
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(struct sk_buff, end),
+				      BPF_REG_AX, si->src_reg,
+				      offsetof(struct sk_buff, end));
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(struct sk_buff, head),
+				      si->dst_reg, si->src_reg,
+				      offsetof(struct sk_buff, head));
+		*insn++ = BPF_ALU64_REG(BPF_ADD, si->dst_reg, BPF_REG_AX);
+#else
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(struct sk_buff, end),
+				      si->dst_reg, si->src_reg,
+				      offsetof(struct sk_buff, end));
+#endif
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(struct skb_shared_info,
+						       gso_segs),
+				      si->dst_reg, si->dst_reg,
+				      bpf_target_off(struct skb_shared_info,
+						     gso_segs, 2,
+						     target_size));
 		break;
 	}
 
