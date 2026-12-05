@@ -19,6 +19,7 @@
 struct perf_event;
 struct bpf_prog;
 struct bpf_map;
+struct btf;
 
 /* map is generic key/value storage optionally accesible by eBPF programs */
 struct bpf_map_ops {
@@ -62,6 +63,9 @@ struct bpf_map {
 	int numa_node;
 	bool unpriv_array;
 	char name[BPF_OBJ_NAME_LEN];
+	struct btf *btf;
+	u32 btf_key_type_id;
+	u32 btf_value_type_id;
 
 	/* 2nd cacheline with misc members to avoid false sharing
 	 * particularly with refcounting.
