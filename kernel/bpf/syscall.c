@@ -1255,7 +1255,22 @@ bpf_prog_load_check_attach_type(enum bpf_prog_type prog_type,
 }
 
 /* last field in 'union bpf_attr' used by this command */
-#define	BPF_PROG_LOAD_LAST_FIELD expected_attach_type
+#define	BPF_PROG_LOAD_LAST_FIELD line_info_cnt
+
+/* func_info/line_info are introspection only here: check the btf fd, drop the records */
+static int bpf_prog_check_btf_info(const union bpf_attr *attr)
+{
+	struct btf *btf;
+
+	if (!attr->prog_btf_fd)
+		return attr->func_info_cnt || attr->line_info_cnt ? -EINVAL : 0;
+
+	btf = btf_get_by_fd(attr->prog_btf_fd);
+	if (IS_ERR(btf))
+		return PTR_ERR(btf);
+	btf_put(btf);
+	return 0;
+}
 
 static int bpf_prog_load(union bpf_attr *attr)
 {
@@ -1270,6 +1285,10 @@ static int bpf_prog_load(union bpf_attr *attr)
 
 	if (attr->prog_flags & ~BPF_F_STRICT_ALIGNMENT)
 		return -EINVAL;
+
+	err = bpf_prog_check_btf_info(attr);
+	if (err)
+		return err;
 
 	/* copy eBPF program license from user space */
 	if (strncpy_from_user(license, u64_to_user_ptr(attr->license),
