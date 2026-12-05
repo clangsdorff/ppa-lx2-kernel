@@ -61,7 +61,7 @@ struct bpf_map {
 	u32 id;
 	int numa_node;
 	bool unpriv_array;
-	/* 7 bytes hole */
+	char name[BPF_OBJ_NAME_LEN];
 
 	/* 2nd cacheline with misc members to avoid false sharing
 	 * particularly with refcounting.
@@ -200,6 +200,8 @@ struct bpf_prog_aux {
 	struct bpf_map **used_maps;
 	struct bpf_prog *prog;
 	struct user_struct *user;
+	u64 load_time; /* ns since boottime */
+	char name[BPF_OBJ_NAME_LEN];
 #ifdef CONFIG_SECURITY
 	void *security;
 #endif
