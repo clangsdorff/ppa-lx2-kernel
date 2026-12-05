@@ -51,6 +51,9 @@ struct bpf_reg_state {
 		 */
 		struct bpf_map *map_ptr;
 
+		/* valid when type == PTR_TO_MEM | PTR_TO_MEM_OR_NULL */
+		u32 mem_size;
+
 		/* Max size from any of the above. */
 		unsigned long raw;
 	};
@@ -62,6 +65,10 @@ struct bpf_reg_state {
 	 * came from, when one is tested for != NULL.
 	 */
 	u32 id;
+	/* For PTR_TO_MEM[_OR_NULL] returned by an acquiring helper, the id of
+	 * the reference that has to be released before the program exits.
+	 */
+	u32 ref_obj_id;
 	/* Ordering of fields matters.  See states_equal() */
 	/* For scalar types (SCALAR_VALUE), this represents our knowledge of
 	 * the actual value.
@@ -99,9 +106,14 @@ struct bpf_stack_state {
 /* state of the program:
  * type of all registers and stack info
  */
+#define BPF_MAX_ACQUIRED_REFS	8
+
 struct bpf_verifier_state {
 	struct bpf_reg_state regs[MAX_BPF_REG];
 	struct bpf_verifier_state *parent;
+	/* ids of references acquired by helpers and not yet released */
+	u32 acquired_refs;
+	u32 refs[BPF_MAX_ACQUIRED_REFS];
 	int allocated_stack;
 	struct bpf_stack_state *stack;
 	bool speculative;
