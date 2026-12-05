@@ -40,6 +40,7 @@
 #include <linux/cn_proc.h>
 #include <linux/compiler.h>
 #include <linux/posix-timers.h>
+#include <linux/file.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/signal.h>
@@ -1695,6 +1696,15 @@ ret:
  * Returns true if our parent ignored us and so we've switched to
  * self-reaping.
  */
+static void do_notify_pidfd(struct task_struct *task)
+{
+	struct pid *pid;
+
+	WARN_ON(task->exit_state == 0);
+	pid = task_pid(task);
+	wake_up_all(&pid->wait_pidfd);
+}
+
 bool do_notify_parent(struct task_struct *tsk, int sig)
 {
 	struct siginfo info;
@@ -1710,6 +1720,9 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 
 	WARN_ON_ONCE(!tsk->ptrace &&
 	       (tsk->group_leader != tsk || !thread_group_empty(tsk)));
+
+	/* Wake up all pidfd waiters */
+	do_notify_pidfd(tsk);
 
 	if (sig != SIGCHLD) {
 		/*
@@ -3091,6 +3104,128 @@ SYSCALL_DEFINE2(kill, pid_t, pid, int, sig)
 
 	return kill_something_info(sig, &info, pid);
 }
+
+/*
+ * Verify that the signaler and signalee either are in the same pid namespace
+ * or that the signaler's pid namespace is an ancestor of the signalee's pid
+ * namespace.
+ */
+static bool access_pidfd_pidns(struct pid *pid)
+{
+	struct pid_namespace *active = task_active_pid_ns(current);
+	struct pid_namespace *p = ns_of_pid(pid);
+
+	for (;;) {
+		if (!p)
+			return false;
+		if (p == active)
+			break;
+		p = p->parent;
+	}
+
+	return true;
+}
+
+static int do_pidfd_send_signal(int pidfd, int sig, siginfo_t *kinfo)
+{
+	int ret;
+	struct fd f;
+	struct pid *pid;
+	siginfo_t local;
+
+	f = fdget(pidfd);
+	if (!f.file)
+		return -EBADF;
+
+	/* Is this a pidfd? */
+	pid = pidfd_pid(f.file);
+	if (IS_ERR(pid)) {
+		ret = PTR_ERR(pid);
+		goto err;
+	}
+
+	ret = -EINVAL;
+	if (!access_pidfd_pidns(pid))
+		goto err;
+
+	if (kinfo) {
+		ret = -EINVAL;
+		if (unlikely(sig != kinfo->si_signo))
+			goto err;
+
+		/* Only allow sending arbitrary signals to yourself. */
+		ret = -EPERM;
+		if ((task_pid(current) != pid) &&
+		    (kinfo->si_code >= 0 || kinfo->si_code == SI_TKILL))
+			goto err;
+	} else {
+		kinfo = &local;
+		memset(kinfo, 0, sizeof(*kinfo));
+		kinfo->si_signo = sig;
+		kinfo->si_errno = 0;
+		kinfo->si_code = SI_USER;
+		kinfo->si_pid = task_tgid_vnr(current);
+		kinfo->si_uid = from_kuid_munged(current_user_ns(),
+						 current_uid());
+	}
+
+	ret = kill_pid_info(sig, kinfo, pid);
+
+err:
+	fdput(f);
+	return ret;
+}
+
+/**
+ * sys_pidfd_send_signal - Signal a process through a pidfd
+ * @pidfd:  file descriptor of the process
+ * @sig:    signal to send
+ * @info:   signal info
+ * @flags:  future flags
+ *
+ * The syscall currently only signals via PIDTYPE_PID which covers
+ * kill(<positive-pid>, <signal>). It does not signal threads or process
+ * groups.
+ *
+ * Return: 0 on success, negative errno on failure
+ */
+SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
+		siginfo_t __user *, info, unsigned int, flags)
+{
+	siginfo_t kinfo;
+
+	/* Enforce flags be set to 0 until we add an extension. */
+	if (flags)
+		return -EINVAL;
+
+	if (!info)
+		return do_pidfd_send_signal(pidfd, sig, NULL);
+
+	if (copy_from_user(&kinfo, info, sizeof(siginfo_t)))
+		return -EFAULT;
+
+	return do_pidfd_send_signal(pidfd, sig, &kinfo);
+}
+
+#ifdef CONFIG_COMPAT
+COMPAT_SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
+		       struct compat_siginfo __user *, info,
+		       unsigned int, flags)
+{
+	siginfo_t kinfo;
+
+	if (flags)
+		return -EINVAL;
+
+	if (!info)
+		return do_pidfd_send_signal(pidfd, sig, NULL);
+
+	if (copy_siginfo_from_user32(&kinfo, info))
+		return -EFAULT;
+
+	return do_pidfd_send_signal(pidfd, sig, &kinfo);
+}
+#endif
 
 static int
 do_send_specific(pid_t tgid, pid_t pid, int sig, struct siginfo *info)
