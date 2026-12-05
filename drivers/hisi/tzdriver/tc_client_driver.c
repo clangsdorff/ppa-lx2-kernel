@@ -2177,7 +2177,7 @@ smc_data_free:
 	return ret;
 }
 
-static void tc_re_init(struct device *class_dev)
+static void __init tc_re_init(struct device *class_dev)
 {
 	int ret = 0;
 

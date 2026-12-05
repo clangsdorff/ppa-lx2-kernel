@@ -250,7 +250,7 @@ static DEVICE_ATTR(state, 0660, balong_power_get, modem_reset_set);
 static DEVICE_ATTR(modem_state, 0660, balong_power_get, modem_state_write);
 /*lint -restore */
 
-static int __init bsp_power_probe(struct platform_device *pdev)
+static int bsp_power_probe(struct platform_device *pdev)
 {
     int ret = 0;
 

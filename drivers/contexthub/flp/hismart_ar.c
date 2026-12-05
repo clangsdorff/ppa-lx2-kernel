@@ -1826,7 +1826,7 @@ DATABASE_REQ_FIN:
 /*
  * 初始化AR驱动
  */
-static int __init ar_init(void)
+static int ar_init(void)
 {
 	int ret = 0;
 	int i;

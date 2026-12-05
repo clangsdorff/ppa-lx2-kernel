@@ -254,7 +254,7 @@ void hisi_trace_hook_uninstall(void)
 /*
  * Description:   get device id. ex: hi3650, hi6250...
  */
-void get_device_platform(unsigned char *device_platform, size_t count)
+void __init get_device_platform(unsigned char *device_platform, size_t count)
 {
 	const char *tmp_platform = NULL;
 

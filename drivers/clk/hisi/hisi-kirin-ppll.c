@@ -316,7 +316,7 @@ static int __kirin_lpm3_cmd_setup(struct device_node *np, struct hi3xxx_ppll_clk
 	return 0;
 }
 
-static int __kirin_pll_reg_setup(struct device_node *np, struct hi3xxx_ppll_clk *ppll_clk)
+static int __init __kirin_pll_reg_setup(struct device_node *np, struct hi3xxx_ppll_clk *ppll_clk)
 {
 	u32 en_ctrl[PLL_REG_NUM] = {0};
 	u32 gt_ctrl[PLL_REG_NUM] = {0};
@@ -790,7 +790,7 @@ static const struct clk_ops hi3xxx_ppll_ops = {
 	.disable = hi3xxx_multicore_ppll_disable,
 };
 
-static void __iomem *__hi3xxx_ppll_reg_base(struct device_node *np)
+static void __iomem __init *__hi3xxx_ppll_reg_base(struct device_node *np)
 {
 	void __iomem *reg_base = NULL;
 

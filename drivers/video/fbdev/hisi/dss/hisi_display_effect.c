@@ -1864,7 +1864,7 @@ static struct miscdevice misc = {
 	.fops = &mmap_dev_fops,
 };
 
-static int __init mmap_dev_init(void)
+static int mmap_dev_init(void)
 {
 	int ret = 0;
 	HISI_FB_INFO("[shmmap] dev_init \n");

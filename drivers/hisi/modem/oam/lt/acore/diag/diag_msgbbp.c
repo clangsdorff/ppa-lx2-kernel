@@ -510,7 +510,7 @@ VOS_UINT32 diag_BbpDrxDdrEnable(void)
 *
 * ·µ »Ø Öµ  : ÎÞ
 *****************************************************************************/
-static int modem_cdma_bbpds_reserve_area(struct reserved_mem *rmem)
+static int __init modem_cdma_bbpds_reserve_area(struct reserved_mem *rmem)
 {
     const char* heapname;
     char *status ;

@@ -279,7 +279,7 @@ EXPORT_SYMBOL(mdrv_socp_bbpmemenable);
 *
 * 返 回 值  : 成功与否
 *****************************************************************************/
-static int socp_reserve_area(struct reserved_mem *rmem)
+static int __init socp_reserve_area(struct reserved_mem *rmem)
 {
     char *status  ;
 

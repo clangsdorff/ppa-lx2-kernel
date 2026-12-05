@@ -49,7 +49,7 @@ static inline u64 cma_get_and_add_curobj(struct cma_debug_page *map)
 	return ret;
 }
 
-void cma_set_flag(struct cma *cma, unsigned long node)
+void __init cma_set_flag(struct cma *cma, unsigned long node)
 {
 	if (check_himntn(HIMNTN_CMA_TRACE) &&
 		of_get_flat_dt_prop(node, "cma-traced", NULL))

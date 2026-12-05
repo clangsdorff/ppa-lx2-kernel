@@ -6695,7 +6695,7 @@ static struct attribute_group properties_attr_group = {
 	.attrs = properties_attrs,
 };
 
-static void __init ts_virtual_keys_init(void)
+static void ts_virtual_keys_init(void)
 {
 	struct kobject *properties_kobj;
 	int ret = 0;

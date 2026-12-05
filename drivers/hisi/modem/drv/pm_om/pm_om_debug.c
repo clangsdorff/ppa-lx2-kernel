@@ -673,7 +673,7 @@ static const struct attribute_group pm_stat_info_off_group = {
     .attrs = pm_stat_info_off_attributes,
 };
 
-static int __init pm_info_probe(struct platform_device *pdev)
+static int pm_info_probe(struct platform_device *pdev)
 {
     int ret = 0;
     struct pm_om_ctrl *ctrl = pm_om_ctrl_get();
