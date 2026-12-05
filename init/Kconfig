@@ -104,6 +104,27 @@ config LOCALVERSION_AUTO
 	  appended after any matching localversion* files, and after the value
 	  set in CONFIG_LOCALVERSION.
 
+config UNAME_OVERRIDE
+	bool "Report a different kernel release to selected processes"
+	default n
+	help
+	  Make uname() return UNAME_OVERRIDE_RELEASE to processes whose comm
+	  is listed in UNAME_OVERRIDE_COMMS. Every other process keeps seeing
+	  the real release.
+
+	  Android 16+ NetBpfLoad refuses to run below a minimum kernel
+	  version even when the needed bpf features are present.
+
+config UNAME_OVERRIDE_RELEASE
+	string "Kernel release reported to the selected processes"
+	depends on UNAME_OVERRIDE
+	default "5.10.240"
+
+config UNAME_OVERRIDE_COMMS
+	string "Space separated comm names that see the override"
+	depends on UNAME_OVERRIDE
+	default "netbpfload"
+
 	  (The actual string used here is the first eight characters produced
 	  by running the command:
 

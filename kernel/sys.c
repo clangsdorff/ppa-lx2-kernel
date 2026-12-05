@@ -1181,6 +1181,27 @@ DECLARE_RWSEM(uts_sem);
 #define override_architecture(name)	0
 #endif
 
+#ifdef CONFIG_UNAME_OVERRIDE
+static bool uname_override_match(void)
+{
+	const char *p = CONFIG_UNAME_OVERRIDE_COMMS;
+	size_t clen = strnlen(current->comm, TASK_COMM_LEN);
+
+	while (*p) {
+		size_t n;
+
+		while (*p == ' ')
+			p++;
+		n = strcspn(p, " ");
+		if (n && n == clen && !strncmp(p, current->comm, n))
+			return true;
+		p += n;
+	}
+
+	return false;
+}
+#endif
+
 /*
  * Work around broken programs that cannot handle "Linux 3.0".
  * Instead we map 3.x to 2.6.40+x, so e.g. 3.0 would be 2.6.40
@@ -1189,6 +1210,17 @@ DECLARE_RWSEM(uts_sem);
 static int override_release(char __user *release, size_t len)
 {
 	int ret = 0;
+
+#ifdef CONFIG_UNAME_OVERRIDE
+	if (uname_override_match()) {
+		char buf[65] = { 0 };
+		size_t copy;
+
+		copy = clamp_t(size_t, len, 1, sizeof(buf));
+		copy = scnprintf(buf, copy, "%s", CONFIG_UNAME_OVERRIDE_RELEASE);
+		return copy_to_user(release, buf, copy + 1);
+	}
+#endif
 
 	if (current->personality & UNAME26) {
 		const char *rest = UTS_RELEASE;
