@@ -167,9 +167,26 @@ static DEFINE_MUTEX(bpf_verifier_lock);
  * verbose() is used to dump the verification trace to the log, so the user
  * can figure out what's wrong with the program
  */
+/* last complete verifier line, reported for the bpf loaders without a log */
+static char verbose_line[160], verbose_last[160];
+static size_t verbose_line_len;
+
 static __printf(1, 2) void verbose(const char *fmt, ...)
 {
+	size_t fmt_len = strlen(fmt);
 	va_list args;
+
+	if (verbose_line_len < sizeof(verbose_line) - 1) {
+		va_start(args, fmt);
+		verbose_line_len += vscnprintf(verbose_line + verbose_line_len,
+					       sizeof(verbose_line) - verbose_line_len,
+					       fmt, args);
+		va_end(args);
+	}
+	if (fmt_len && fmt[fmt_len - 1] == '\n') {
+		memcpy(verbose_last, verbose_line, verbose_line_len + 1);
+		verbose_line_len = 0;
+	}
 
 	if (log_level == 0 || log_len >= log_size - 1)
 		return;
@@ -5628,6 +5645,8 @@ int bpf_check(struct bpf_prog **prog, union bpf_attr *attr)
 
 	/* grab the mutex to protect few globals used by verifier */
 	mutex_lock(&bpf_verifier_lock);
+	verbose_line_len = 0;
+	verbose_last[0] = '\0';
 
 	if (attr->log_level || attr->log_buf || attr->log_size) {
 		/* user requested verbose verifier output
@@ -5728,6 +5747,8 @@ skip_full_check:
 	}
 
 free_log_buf:
+	if (ret < 0 && verbose_last[0] && strstr(current->comm, "bpfl"))
+		pr_err("bpf: %s verifier: %s", current->comm, verbose_last);
 	if (log_level)
 		vfree(log_buf);
 	if (!env->prog->aux->used_maps)

@@ -2022,8 +2022,9 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 		break;
 	}
 
-	/* the bpf loaders report errors only to logcat, lost on a bootloop */
-	if (err < 0 && strstr(current->comm, "bpfl"))
+	/* the bpf loaders and netd report errors only to logcat, lost on a bootloop */
+	if (err < 0 && (strstr(current->comm, "bpfl") ||
+			(!strcmp(current->comm, "netd") && err != -ENOENT)))
 		pr_err("bpf: %s cmd %d type %u name %.16s err %d\n",
 		       current->comm, cmd, cmd == BPF_PROG_LOAD ? attr.prog_type : attr.map_type,
 		       cmd == BPF_PROG_LOAD ? attr.prog_name : attr.map_name, err);
