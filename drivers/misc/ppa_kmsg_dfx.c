@@ -13,8 +13,10 @@
 
 #define DFX_FIRST_DELAY (5 * HZ)
 #define DFX_POLL (1 * HZ)
+#define DFX_FAST_PERIOD (1 * HZ)
+#define DFX_FAST_RUNS 30
 #define DFX_PERIOD (15 * HZ)
-#define DFX_RUNS 40
+#define DFX_RUNS 70
 
 static struct delayed_work dfx_work;
 static int dfx_runs;
@@ -48,7 +50,8 @@ static void dfx_work_fn(struct work_struct *work)
 
 	dfx_save();
 	if (++dfx_runs < DFX_RUNS)
-		schedule_delayed_work(&dfx_work, DFX_PERIOD);
+		schedule_delayed_work(&dfx_work, dfx_runs < DFX_FAST_RUNS ?
+				      DFX_FAST_PERIOD : DFX_PERIOD);
 }
 
 static int dfx_reboot_event(struct notifier_block *nb, unsigned long action,
