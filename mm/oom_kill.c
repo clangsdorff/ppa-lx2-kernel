@@ -41,6 +41,9 @@
 #include <linux/kthread.h>
 #include <linux/init.h>
 #include <linux/mmu_notifier.h>
+#include <linux/syscalls.h>
+#include <linux/pid.h>
+#include <linux/sched/signal.h>
 
 #include <asm/tlb.h>
 #include "internal.h"
@@ -1120,4 +1123,86 @@ void pagefault_out_of_memory(void)
 
 	if (__ratelimit(&pfoom_rs))
 		pr_warn("Huh VM_FAULT_OOM leaked out to the #PF handler. Retrying PF\n");
+}
+
+SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
+{
+#ifdef CONFIG_MMU
+	struct mm_struct *mm = NULL;
+	struct task_struct *task;
+	struct task_struct *p;
+	bool reap = true;
+	struct pid *pid;
+	long ret = 0;
+
+	if (flags)
+		return -EINVAL;
+
+	pid = pidfd_get_pid(pidfd);
+	if (IS_ERR(pid))
+		return PTR_ERR(pid);
+
+	task = get_pid_task(pid, PIDTYPE_PID);
+	if (!task) {
+		ret = -ESRCH;
+		goto put_pid;
+	}
+
+	/*
+	 * Make sure to choose a thread which still has a reference to mm
+	 * during the group exit
+	 */
+	p = find_lock_task_mm(task);
+	if (!p) {
+		ret = -ESRCH;
+		goto put_task;
+	}
+
+	mm = p->mm;
+
+	/*
+	 * 4.14 exit_mmap() only serializes against the reaper for oom victims,
+	 * so pin mm_users to keep exit_mmap() from running under the reap.
+	 */
+	if (!mmget_not_zero(mm)) {
+		task_unlock(p);
+		goto put_task;
+	}
+
+	/* If the work has been done already, just exit with success */
+	if (test_bit(MMF_OOM_SKIP, &mm->flags))
+		reap = false;
+	else if (!task_will_free_mem(p)) {
+		reap = false;
+		ret = -EINVAL;
+	}
+	task_unlock(p);
+
+	if (!reap)
+		goto put_mm;
+
+	if (mutex_lock_killable(&oom_lock)) {
+		ret = -EINTR;
+		goto put_mm;
+	}
+
+	down_read(&mm->mmap_sem);
+	if (mm_has_notifiers(mm))
+		ret = -EAGAIN;
+	else if (!test_bit(MMF_OOM_SKIP, &mm->flags))
+		__oom_reap_task_mm(mm);
+	up_read(&mm->mmap_sem);
+
+	mutex_unlock(&oom_lock);
+
+put_mm:
+	mmput(mm);
+put_task:
+	put_task_struct(task);
+put_pid:
+	put_pid(pid);
+	return ret;
+#else
+	return -ENOSYS;
+#endif /* CONFIG_MMU */
 }
