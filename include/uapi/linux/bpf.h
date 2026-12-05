@@ -1056,6 +1056,10 @@ union {					\
 	__u64 :64;			\
 } __attribute__((aligned(8)))
 
+struct bpf_spin_lock {
+	__u32	val;
+};
+
 struct bpf_sockopt {
 	__bpf_md_ptr(struct bpf_sock *, sk);
 	__bpf_md_ptr(void *, optval);

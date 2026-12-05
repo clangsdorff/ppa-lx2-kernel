@@ -13,6 +13,7 @@
 #include <linux/uaccess.h>
 #include <linux/kernel.h>
 #include <linux/idr.h>
+#include <linux/kallsyms.h>
 #include <linux/sort.h>
 #include <linux/refcount.h>
 #include <linux/bpf_verifier.h>
