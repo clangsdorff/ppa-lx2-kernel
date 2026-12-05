@@ -1108,6 +1108,7 @@ static int check_ctx_access(struct bpf_verifier_env *env, int insn_idx, int off,
 {
 	struct bpf_insn_access_aux info = {
 		.reg_type = *reg_type,
+		.prog = env->prog,
 	};
 
 	/* for analyzer ctx accesses are already validated and converted */

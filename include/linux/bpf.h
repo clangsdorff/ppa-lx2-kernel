@@ -165,6 +165,8 @@ enum bpf_reg_type {
 struct bpf_insn_access_aux {
 	enum bpf_reg_type reg_type;
 	int ctx_field_size;
+	/* program being verified, for attach type dependent ctx access */
+	const struct bpf_prog *prog;
 };
 
 static inline void
