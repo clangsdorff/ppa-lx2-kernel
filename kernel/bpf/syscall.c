@@ -437,6 +437,9 @@ static int map_check_btf(struct bpf_map *map, const struct btf *btf,
 	if (btf_find_spin_lock(btf, value_type) != -ENOENT)
 		return -ENOTSUPP;
 
+	if (map->ops->map_check_btf)
+		return map->ops->map_check_btf(map, btf, key_type, value_type);
+
 	return 0;
 }
 
@@ -586,8 +589,7 @@ struct bpf_map *bpf_map_get_with_uref(u32 ufd)
 }
 
 /* map_idr_lock should have been held */
-static struct bpf_map *bpf_map_inc_not_zero(struct bpf_map *map,
-					    bool uref)
+struct bpf_map *bpf_map_inc_not_zero(struct bpf_map *map, bool uref)
 {
 	int refold;
 
@@ -676,10 +678,15 @@ static int map_lookup_elem(union bpf_attr *attr)
 			ptr = map->ops->map_lookup_elem_sys_only(map, key);
 		else
 			ptr = map->ops->map_lookup_elem(map, key);
-		if (ptr)
+		if (IS_ERR(ptr)) {
+			err = PTR_ERR(ptr);
+		} else if (!ptr) {
+			err = -ENOENT;
+		} else {
+			err = 0;
 			memcpy(value, ptr, value_size);
+		}
 		rcu_read_unlock();
-		err = ptr ? 0 : -ENOENT;
 	}
 
 	if (err)

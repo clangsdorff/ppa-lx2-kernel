@@ -836,6 +836,14 @@ union bpf_attr {
 	FN(ringbuf_discard),	\
 	FN(ringbuf_query),	\
 
+/* Flags for accessing BPF_MAP_TYPE_SK_STORAGE */
+#define BPF_F_CLONE		(1U << 9)
+
+/* BPF_FUNC_sk_storage_get flags */
+enum {
+	BPF_SK_STORAGE_GET_F_CREATE	= (1ULL << 0),
+};
+
 /* BPF_FUNC_bpf_ringbuf_commit, BPF_FUNC_bpf_ringbuf_discard, and
  * BPF_FUNC_bpf_ringbuf_output flags.
  */

@@ -20,6 +20,7 @@ struct perf_event;
 struct bpf_prog;
 struct bpf_map;
 struct btf;
+struct btf_type;
 struct vm_area_struct;
 struct poll_table_struct;
 
@@ -44,6 +45,12 @@ struct bpf_map_ops {
 	void (*map_fd_put_ptr)(void *ptr);
 	u32 (*map_gen_lookup)(struct bpf_map *map, struct bpf_insn *insn_buf);
 	u32 (*map_fd_sys_lookup_elem)(void *ptr);
+
+	/* map type specific check of the btf key and value types */
+	int (*map_check_btf)(const struct bpf_map *map,
+			     const struct btf *btf,
+			     const struct btf_type *key_type,
+			     const struct btf_type *value_type);
 
 	/* funcs backing mmap() and poll() on the map fd */
 	int (*map_mmap)(struct bpf_map *map, struct vm_area_struct *vma);
@@ -110,6 +117,7 @@ enum bpf_arg_type {
 	ARG_ANYTHING,		/* any (initialized) argument is ok */
 	ARG_PTR_TO_ALLOC_MEM,	/* pointer to dynamically allocated memory */
 	ARG_CONST_ALLOC_SIZE_OR_ZERO,	/* number of allocated bytes requested */
+	ARG_PTR_TO_MAP_VALUE_OR_NULL,	/* pointer to stack used as map value or NULL */
 };
 
 /* type of values returned from helper functions */
@@ -361,6 +369,7 @@ struct bpf_map *__bpf_map_get(struct fd f);
 struct bpf_map * __must_check bpf_map_inc(struct bpf_map *map, bool uref);
 void bpf_map_put_with_uref(struct bpf_map *map);
 void bpf_map_put(struct bpf_map *map);
+struct bpf_map *bpf_map_inc_not_zero(struct bpf_map *map, bool uref);
 int bpf_map_precharge_memlock(u32 pages);
 void *bpf_map_area_alloc(size_t size, int numa_node);
 void bpf_map_area_free(void *base);

@@ -114,6 +114,7 @@ typedef struct {
 struct sock;
 struct proto;
 struct net;
+struct bpf_sk_storage;
 
 typedef __u32 __bitwise __portpair;
 typedef __u64 __bitwise __addrpair;
@@ -552,6 +553,9 @@ struct sock {
 #ifdef CONFIG_APP_ACCELERATOR
 	bool start_acc_flag;
 	u32 packet_num;
+#endif
+#ifdef CONFIG_BPF_SYSCALL
+	struct bpf_sk_storage __rcu	*sk_bpf_storage;
 #endif
 };
 
