@@ -13,6 +13,8 @@
 #include <linux/bpf.h>
 #include <linux/jhash.h>
 #include <linux/filter.h>
+#include <linux/netdevice.h>
+#include <linux/nsproxy.h>
 #include <linux/rculist_nulls.h>
 #include "percpu_freelist.h"
 #include "bpf_lru_list.h"
@@ -1165,6 +1167,49 @@ const struct bpf_map_ops htab_map_ops = {
 	.map_delete_elem = htab_map_delete_elem,
 	.map_gen_lookup = htab_map_gen_lookup,
 };
+
+#ifdef CONFIG_NET
+/*
+ * BPF_MAP_TYPE_DEVMAP_HASH: a u32 -> ifindex hash with the upstream ABI.
+ * XDP redirect through it is not wired up, so only userspace can use it.
+ */
+#define DEV_HASH_CREATE_FLAG_MASK \
+	(BPF_F_NUMA_NODE | BPF_F_RDONLY | BPF_F_WRONLY)
+
+static struct bpf_map *dev_map_hash_alloc(union bpf_attr *attr)
+{
+	if (!capable(CAP_NET_ADMIN))
+		return ERR_PTR(-EPERM);
+
+	if (attr->max_entries == 0 || attr->key_size != 4 ||
+	    attr->value_size != 4 ||
+	    attr->map_flags & ~DEV_HASH_CREATE_FLAG_MASK)
+		return ERR_PTR(-EINVAL);
+
+	return htab_map_alloc(attr);
+}
+
+static int dev_map_hash_update_elem(struct bpf_map *map, void *key,
+				    void *value, u64 map_flags)
+{
+	u32 ifindex = *(u32 *)value;
+
+	if (!ifindex ||
+	    !dev_get_by_index_rcu(current->nsproxy->net_ns, ifindex))
+		return -EINVAL;
+
+	return htab_map_update_elem(map, key, value, map_flags);
+}
+
+const struct bpf_map_ops dev_map_hash_ops = {
+	.map_alloc = dev_map_hash_alloc,
+	.map_free = htab_map_free,
+	.map_get_next_key = htab_map_get_next_key,
+	.map_lookup_elem = htab_map_lookup_elem,
+	.map_update_elem = dev_map_hash_update_elem,
+	.map_delete_elem = htab_map_delete_elem,
+};
+#endif
 
 const struct bpf_map_ops htab_lru_map_ops = {
 	.map_alloc = htab_map_alloc,
