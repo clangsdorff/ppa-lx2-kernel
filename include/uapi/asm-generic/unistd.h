@@ -733,8 +733,21 @@ __SYSCALL(__NR_pkey_free,     sys_pkey_free)
 #define __NR_statx 291
 __SYSCALL(__NR_statx,     sys_statx)
 
+/*
+ * Backported syscalls keep their upstream numbers. The gaps in between are
+ * left to sys_ni_syscall by the arch table initializer.
+ */
+#define __NR_pidfd_send_signal 424
+__SC_COMP(__NR_pidfd_send_signal, sys_pidfd_send_signal, compat_sys_pidfd_send_signal)
+#define __NR_pidfd_open 434
+__SYSCALL(__NR_pidfd_open, sys_pidfd_open)
+#define __NR_epoll_pwait2 441
+__SC_COMP(__NR_epoll_pwait2, sys_epoll_pwait2, compat_sys_epoll_pwait2)
+#define __NR_process_mrelease 448
+__SYSCALL(__NR_process_mrelease, sys_process_mrelease)
+
 #undef __NR_syscalls
-#define __NR_syscalls 292
+#define __NR_syscalls 449
 
 /*
  * All syscalls below here should go away really,
