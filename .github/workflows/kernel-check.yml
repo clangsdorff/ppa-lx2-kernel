@@ -41,9 +41,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
-          key: ccache-lto-none-${{ github.sha }}
+          key: ccache-lto-thin-${{ github.sha }}
           restore-keys: |
-            ccache-lto-none-
+            ccache-lto-thin-
 
       - name: Build with keep-going
         id: build
@@ -78,13 +78,15 @@ jobs:
           mkdir -p "$OUT" report
           make "${MAKE_ARGS[@]}" ppa_lx2_defconfig 2>&1 | tee report/build.log
           ./scripts/config --file "$OUT/.config" \
-            -e LTO_NONE \
-            -d LTO_CLANG \
-            -d THINLTO \
+            -d LTO_NONE \
+            -e LTO_CLANG \
+            -e THINLTO \
             -d CFI_CLANG \
             -d CFI_PERMISSIVE \
             -d CFI_CLANG_SHADOW
           make "${MAKE_ARGS[@]}" olddefconfig 2>&1 | tee -a report/build.log
+          grep -q '^CONFIG_LTO_CLANG=y$' "$OUT/.config" || echo "error: LTO_CLANG not enabled" | tee -a report/build.log
+          grep -q '^CONFIG_THINLTO=y$' "$OUT/.config" || echo "error: THINLTO not enabled" | tee -a report/build.log
           cp "$OUT/.config" report/config
 
           # -k: keep building every other target after a failure
