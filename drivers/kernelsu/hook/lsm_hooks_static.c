@@ -123,7 +123,7 @@ __overloaded static int ksu_setprocattr_lsmid(SETPROCATTR_TYPE_lsmid)
 	ksu_hide_setprocattr_inline(name, value, size);
 
 	assume(!!&security_setprocattr);
-	return ((typeof(ksu_setprocattr_lsmid) *)security_setprocattr)(lsmid, name, value, size);
+	return ((typeof(ksu_setprocattr_lsmid) *)(void *)security_setprocattr)(lsmid, name, value, size);
 }
 
 #define SETPROCATTR_TYPE_lsm	const char *lsm, const char *name, void *value, size_t size
@@ -132,7 +132,7 @@ __overloaded static int ksu_setprocattr_lsm(SETPROCATTR_TYPE_lsm)
 	ksu_hide_setprocattr_inline(name, value, size);
 
 	assume(!!&security_setprocattr);
-	return ((typeof(ksu_setprocattr_lsm) *)security_setprocattr)(lsm, name, value, size);
+	return ((typeof(ksu_setprocattr_lsm) *)(void *)security_setprocattr)(lsm, name, value, size);
 }
 
 #define SETPROCATTR_TYPE_name	const char *name, void *value, size_t size
@@ -141,7 +141,7 @@ __overloaded static int ksu_setprocattr_name(SETPROCATTR_TYPE_name)
 	ksu_hide_setprocattr_inline(name, value, size);
 
 	assume(!!&security_setprocattr);
-	return ((typeof(ksu_setprocattr_name) *)security_setprocattr)(name, value, size);
+	return ((typeof(ksu_setprocattr_name) *)(void *)security_setprocattr)(name, value, size);
 }
 
 #define ksu_setprocattr_overloaded _Generic(			\
@@ -158,7 +158,7 @@ __overloaded static int ksu_inode_setxattr_idmap(INODE_SETXATTR_TYPE_idmap)
 	ksu_hide_setxattr_inline(name, value, size);
 
 	assume(!!&security_inode_setxattr);
-	return ((typeof(ksu_inode_setxattr_idmap) *)security_inode_setxattr)(idmap, dentry, name, value, size, flags);
+	return ((typeof(ksu_inode_setxattr_idmap) *)(void *)security_inode_setxattr)(idmap, dentry, name, value, size, flags);
 }
 
 struct user_namespace;
@@ -168,7 +168,7 @@ __overloaded static int ksu_inode_setxattr_userns(INODE_SETXATTR_TYPE_userns)
 	ksu_hide_setxattr_inline(name, value, size);
 
 	assume(!!&security_inode_setxattr);
-	return ((typeof(ksu_inode_setxattr_userns) *)security_inode_setxattr)(mnt_userns, dentry, name, value, size, flags);
+	return ((typeof(ksu_inode_setxattr_userns) *)(void *)security_inode_setxattr)(mnt_userns, dentry, name, value, size, flags);
 }
 
 #define INODE_SETXATTR_TYPE_legacy	struct dentry *dentry, const char *name, const void *value, size_t size, int flags
@@ -177,7 +177,7 @@ __overloaded static int ksu_inode_setxattr_legacy(INODE_SETXATTR_TYPE_legacy)
 	ksu_hide_setxattr_inline(name, value, size);
 
 	assume(!!&security_inode_setxattr);
-	return ((typeof(ksu_inode_setxattr_legacy) *)security_inode_setxattr)(dentry, name, value, size, flags);
+	return ((typeof(ksu_inode_setxattr_legacy) *)(void *)security_inode_setxattr)(dentry, name, value, size, flags);
 }
 
 #define ksu_inode_setxattr_overloaded _Generic(				\
@@ -194,17 +194,10 @@ static void print_branch_targets(uintptr_t callsite, uintptr_t symbol_addr, char
 	sprint_symbol_no_offset(buf1, symbol_addr);
 	pr_info("LSM: Initializing hook for %s -> %s \n", buf1, hook_name);
 }
-#ifdef MODULE
-#define patch_arm64_branches(callsite, symbol_addr, hook) ({							\
+#define patch_arm64_branches_trampolined(callsite, symbol_addr, hook) ({					\
 	print_branch_targets(callsite, symbol_addr, #hook);							\
 	arm64_branch_patch_trampolined(callsite, __ksym_size(callsite), symbol_addr, (uintptr_t)hook, true);	\
 })
-#else
-#define patch_arm64_branches(callsite, symbol_addr, hook) ({				\
-	print_branch_targets(callsite, symbol_addr, #hook);				\
-	arm64_bl_patch(callsite, __ksym_size(callsite), symbol_addr, (uintptr_t)hook);	\
-})
-#endif
 
 static void __init ksu_lsm_hook_init(void)
 {
@@ -213,38 +206,28 @@ static void __init ksu_lsm_hook_init(void)
 	uintptr_t symbol_addr;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) 
-	target_callsite = kallsyms_lookup_retry("filename_renameat2"); // k7.0
+	target_callsite = kallsyms_lookup_retry("filename_renameat2", lookup_noscan); // k7.0
 	if (!target_callsite)
 		target_callsite = kallsyms_lookup_retry("do_renameat2");
 	symbol_addr = kallsyms_lookup_retry("vfs_rename");
-	ret = patch_arm64_branches(target_callsite, symbol_addr, ksu_vfs_rename);
+	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_vfs_rename);
 	pr_info("LSM: vfs_rename: ret %d \n", ret);
 	if (!ret)
 		goto rename_hook_done;
 #endif // > 5.12
-	target_callsite = kallsyms_lookup_retry("vfs_rename2"); // vfs2
+	target_callsite = kallsyms_lookup_retry("vfs_rename2", lookup_noscan); // vfs2
 	if (!target_callsite)
 		target_callsite = kallsyms_lookup_retry("vfs_rename");
 	symbol_addr = kallsyms_lookup_retry("security_inode_rename");
-	ret = patch_arm64_branches(target_callsite, symbol_addr, ksu_inode_rename);
+	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_inode_rename);
 	pr_info("LSM: security_inode_rename: ret %d \n", ret);
 rename_hook_done:
-
-	target_callsite = kallsyms_lookup_retry("proc_pid_attr_write"); // fn ptr on dispatch table
-	symbol_addr = kallsyms_lookup_retry("security_setprocattr");
-	ret = patch_arm64_branches(target_callsite, symbol_addr, ksu_setprocattr_overloaded);
-	pr_info("LSM: security_setprocattr: ret %d \n", ret);
-
-	target_callsite = kallsyms_lookup_retry("__vfs_setxattr_locked"); // exported symbol
-	symbol_addr = kallsyms_lookup_retry("security_inode_setxattr");
-	ret = patch_arm64_branches(target_callsite, symbol_addr, ksu_inode_setxattr_overloaded);
-	pr_info("LSM: security_inode_setxattr: ret %d \n", ret);
 
 	target_callsite = kallsyms_lookup_retry("__sys_setresuid");
 	if (!target_callsite)
 		target_callsite = kallsyms_lookup_retry("__arm64_sys_setresuid");
 	symbol_addr = kallsyms_lookup_retry("security_task_fix_setuid");
-	ret = patch_arm64_branches(target_callsite, symbol_addr, ksu_task_fix_setuid);
+	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_task_fix_setuid);
 	if (ret) {
 		pr_info("LSM: security_task_fix_setuid: err: %d ! fallback to sys_setresuid!\n", ret);
 		replace_syscall((void *)&aarch64_setresuid, __AARCH64_setresuid, (void *)hook_aarch64_setresuid, native_sct);
@@ -264,7 +247,28 @@ rename_hook_done:
 
 }
 
-#undef patch_arm64_branches
+// see selinux_hide.c
+static void ksu_decide_inode_setxattr(bool sh_hooked)
+{
+	if (sh_hooked)
+		return;
+	uintptr_t target_callsite = kallsyms_lookup_retry("__vfs_setxattr_locked"); // exported symbol
+	uintptr_t symbol_addr = kallsyms_lookup_retry("security_inode_setxattr");
+	int ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_inode_setxattr_overloaded);
+	pr_info("LSM: security_inode_setxattr: ret %d \n", ret);
+}
+
+static void ksu_decide_setprocattr(bool sh_hooked)
+{
+	if (sh_hooked)
+		return;
+	uintptr_t target_callsite = kallsyms_lookup_retry("proc_pid_attr_write"); // fn ptr on dispatch table
+	uintptr_t symbol_addr = kallsyms_lookup_retry("security_setprocattr");
+	int ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_setprocattr_overloaded);
+	pr_info("LSM: security_setprocattr: ret %d \n", ret);
+}
+
+#undef patch_arm64_branches_trampolined
 #undef __ksym_size
 
 #undef INODE_SETXATTR_TYPE_idmap
