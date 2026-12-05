@@ -851,21 +851,36 @@ static inline void bpf_flush_icache(void *start, void *end)
 }
 
 #ifdef CONFIG_BPF_JIT_HHEE
+/* bootloader passes hhee_enable=false without HHEE at EL2, an HVC then kills the boot */
+static bool bpf_hhee_present;
 static unsigned long bpf_hhee_token;
+
+static int __init bpf_jit_hhee_param(char *arg)
+{
+	bpf_hhee_present = arg && strncmp(arg, "false", strlen("false"));
+	return 0;
+}
+early_param("hhee_enable", bpf_jit_hhee_param);
 
 static int __init bpf_jit_hhee_init(void)
 {
 	struct arm_smccc_res res;
 
+	if (!bpf_hhee_present)
+		return 0;
+
 	arm_smccc_hvc(HHEE_HVC_TOKEN, 0, 0, 0, 0, 0, 0, 0, &res);
 	bpf_hhee_token = res.a1;
 	return 0;
 }
-arch_initcall(bpf_jit_hhee_init);
+device_initcall(bpf_jit_hhee_init);
 
 static int bpf_jit_hhee_register(struct bpf_binary_header *hdr)
 {
 	struct arm_smccc_res res;
+
+	if (!bpf_hhee_present)
+		return 0;
 
 	arm_smccc_hvc(HHEE_LKM_UPDATE, (unsigned long)hdr,
 		      (unsigned long)hdr->pages * PAGE_SIZE, bpf_hhee_token,
@@ -879,10 +894,17 @@ static int bpf_jit_hhee_register(struct bpf_binary_header *hdr)
 	return 0;
 }
 
-void bpf_jit_free(struct bpf_prog *prog)
+void bpf_jit_free(struct bpf_prog *fp)
 {
 	/* HHEE keeps registered pages as text, never reuse them as data. */
-	bpf_prog_unlock_free(prog);
+	if (fp->jited && !bpf_hhee_present) {
+		struct bpf_binary_header *hdr = bpf_jit_binary_hdr(fp);
+
+		bpf_jit_binary_unlock_ro(hdr);
+		bpf_jit_binary_free(hdr);
+	}
+
+	bpf_prog_unlock_free(fp);
 }
 #endif
 
@@ -900,7 +922,7 @@ struct bpf_prog *bpf_int_jit_compile(struct bpf_prog *prog)
 
 #ifdef CONFIG_BPF_JIT_HHEE
 	/* classic BPF and seccomp churn too many images to leak */
-	if (prog->type == BPF_PROG_TYPE_UNSPEC)
+	if (bpf_hhee_present && prog->type == BPF_PROG_TYPE_UNSPEC)
 		return orig_prog;
 #endif
 
