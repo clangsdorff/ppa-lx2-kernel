@@ -2022,5 +2022,11 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 		break;
 	}
 
+	/* netbpfload reports libbpf errors only to logcat, lost on a bootloop */
+	if (err < 0 && !strcmp(current->comm, "netbpfload"))
+		pr_warn("bpf: netbpfload cmd %d type %u name %.16s err %d\n",
+			cmd, cmd == BPF_PROG_LOAD ? attr.prog_type : attr.map_type,
+			cmd == BPF_PROG_LOAD ? attr.prog_name : attr.map_name, err);
+
 	return err;
 }
