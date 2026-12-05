@@ -123,7 +123,7 @@ config UNAME_OVERRIDE_RELEASE
 config UNAME_OVERRIDE_COMMS
 	string "Space separated comm names that see the override"
 	depends on UNAME_OVERRIDE
-	default "netbpfload"
+	default "netbpfload netd"
 
 	  (The actual string used here is the first eight characters produced
 	  by running the command:
