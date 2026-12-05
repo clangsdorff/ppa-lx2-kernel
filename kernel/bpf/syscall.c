@@ -420,6 +420,7 @@ static int map_check_btf(struct bpf_map *map, const struct btf *btf,
 {
 	const struct btf_type *key_type, *value_type;
 	u32 key_size, value_size;
+	int ret;
 
 	/* no map type on this kernel accepts an unspecified key */
 	if (!btf_key_id)
@@ -434,7 +435,8 @@ static int map_check_btf(struct bpf_map *map, const struct btf *btf,
 		return -EINVAL;
 
 	/* bpf_spin_lock in map values is not supported here */
-	if (btf_find_spin_lock(btf, value_type) != -ENOENT)
+	ret = btf_find_spin_lock(btf, value_type);
+	if (ret >= 0 || ret == -E2BIG)
 		return -ENOTSUPP;
 
 	if (map->ops->map_check_btf)
