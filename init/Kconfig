@@ -104,6 +104,13 @@ config LOCALVERSION_AUTO
 	  appended after any matching localversion* files, and after the value
 	  set in CONFIG_LOCALVERSION.
 
+	  (The actual string used here is the first eight characters produced
+	  by running the command:
+
+	    $ git rev-parse --verify HEAD
+
+	  which is done within the script "scripts/setlocalversion".)
+
 config UNAME_OVERRIDE
 	bool "Report a different kernel release to selected processes"
 	default n
@@ -124,13 +131,6 @@ config UNAME_OVERRIDE_COMMS
 	string "Space separated comm names that see the override"
 	depends on UNAME_OVERRIDE
 	default "netbpfload netd"
-
-	  (The actual string used here is the first eight characters produced
-	  by running the command:
-
-	    $ git rev-parse --verify HEAD
-
-	  which is done within the script "scripts/setlocalversion".)
 
 config HAVE_KERNEL_GZIP
 	bool
