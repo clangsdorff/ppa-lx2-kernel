@@ -29,6 +29,11 @@
 #include <asm/debug-monitors.h>
 #include <asm/set_memory.h>
 
+#ifdef CONFIG_BPF_JIT_HHEE
+#include <linux/arm-smccc.h>
+#include <linux/hisi/hisi_hhee.h>
+#endif
+
 #include "bpf_jit.h"
 
 #define TMP_REG_1 (MAX_BPF_JIT_REG + 0)
@@ -845,6 +850,42 @@ static inline void bpf_flush_icache(void *start, void *end)
 	flush_icache_range((unsigned long)start, (unsigned long)end);
 }
 
+#ifdef CONFIG_BPF_JIT_HHEE
+static unsigned long bpf_hhee_token;
+
+static int __init bpf_jit_hhee_init(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_hvc(HHEE_HVC_TOKEN, 0, 0, 0, 0, 0, 0, 0, &res);
+	bpf_hhee_token = res.a1;
+	return 0;
+}
+arch_initcall(bpf_jit_hhee_init);
+
+static int bpf_jit_hhee_register(struct bpf_binary_header *hdr)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_hvc(HHEE_LKM_UPDATE, (unsigned long)hdr,
+		      (unsigned long)hdr->pages * PAGE_SIZE, bpf_hhee_token,
+		      0, 0, 0, 0, &res);
+	if (res.a0) {
+		pr_err_ratelimited("bpf_jit: hhee rejected image %p (%lu)\n",
+				   hdr, res.a0);
+		return -EPERM;
+	}
+
+	return 0;
+}
+
+void bpf_jit_free(struct bpf_prog *prog)
+{
+	/* HHEE keeps registered pages as text, never reuse them as data. */
+	bpf_prog_unlock_free(prog);
+}
+#endif
+
 struct bpf_prog *bpf_int_jit_compile(struct bpf_prog *prog)
 {
 	struct bpf_prog *tmp, *orig_prog = prog;
@@ -856,6 +897,12 @@ struct bpf_prog *bpf_int_jit_compile(struct bpf_prog *prog)
 
 	if (!bpf_jit_enable)
 		return orig_prog;
+
+#ifdef CONFIG_BPF_JIT_HHEE
+	/* classic BPF and seccomp churn too many images to leak */
+	if (prog->type == BPF_PROG_TYPE_UNSPEC)
+		return orig_prog;
+#endif
 
 	tmp = bpf_jit_blind_constants(prog);
 	/* If blinding was requested and we failed during blinding,
@@ -931,6 +978,14 @@ struct bpf_prog *bpf_int_jit_compile(struct bpf_prog *prog)
 	bpf_flush_icache(header, ctx.image + ctx.idx);
 
 	bpf_jit_binary_lock_ro(header);
+#ifdef CONFIG_BPF_JIT_HHEE
+	if (bpf_jit_hhee_register(header)) {
+		bpf_jit_binary_unlock_ro(header);
+		bpf_jit_binary_free(header);
+		prog = orig_prog;
+		goto out_off;
+	}
+#endif
 	prog->bpf_func = (void *)ctx.image;
 	prog->jited = 1;
 	prog->jited_len = image_size;

@@ -309,6 +309,20 @@ config BPF_JIT
 	  /proc/sys/net/core/bpf_jit_harden   (optional)
 	  /proc/sys/net/core/bpf_jit_kallsyms (optional)
 
+config BPF_JIT_HHEE
+	bool "Register arm64 eBPF JIT images with the HHEE hypervisor"
+	depends on BPF_JIT && ARM64 && !HISI_HHEE
+	default n
+	help
+	  Kirin HHEE (EL2) refuses to execute kernel pages it was not told
+	  about, so a plain eBPF JIT image faults on first entry. Register
+	  each finished image through the same HHEE_LKM_UPDATE call that
+	  stock kernels use for loadable modules.
+
+	  Only programs loaded through bpf(2) are JITed. Classic BPF and
+	  seccomp filters stay on the interpreter, and registered images are
+	  never handed back to the allocator.
+
 config BPF_STREAM_PARSER
 	bool "enable BPF STREAM_PARSER"
 	depends on BPF_SYSCALL
