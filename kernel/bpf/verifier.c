@@ -1376,6 +1376,14 @@ static int check_mem_access(struct bpf_verifier_env *env, int insn_idx, u32 regn
 	off += reg->off;
 
 	if (reg->type == PTR_TO_MAP_VALUE) {
+		u32 map_flags = reg->map_ptr->map_flags;
+
+		if ((t == BPF_WRITE && (map_flags & BPF_F_RDONLY_PROG)) ||
+		    (t == BPF_READ && (map_flags & BPF_F_WRONLY_PROG))) {
+			verbose("%s to map not allowed from the program side\n",
+				t == BPF_WRITE ? "write" : "read");
+			return -EACCES;
+		}
 		if (t == BPF_WRITE && value_regno >= 0 &&
 		    is_pointer_value(env, value_regno)) {
 			verbose("R%d leaks addr into map\n", value_regno);

@@ -1178,6 +1178,8 @@ const struct bpf_map_ops htab_map_ops = {
 
 static struct bpf_map *dev_map_hash_alloc(union bpf_attr *attr)
 {
+	struct bpf_map *map;
+
 	if (!capable(CAP_NET_ADMIN))
 		return ERR_PTR(-EPERM);
 
@@ -1186,7 +1188,11 @@ static struct bpf_map *dev_map_hash_alloc(union bpf_attr *attr)
 	    attr->map_flags & ~DEV_HASH_CREATE_FLAG_MASK)
 		return ERR_PTR(-EINVAL);
 
-	return htab_map_alloc(attr);
+	map = htab_map_alloc(attr);
+	if (!IS_ERR(map))
+		/* device maps are read-only from the program side */
+		map->map_flags |= BPF_F_RDONLY_PROG;
+	return map;
 }
 
 static int dev_map_hash_update_elem(struct bpf_map *map, void *key,

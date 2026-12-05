@@ -98,7 +98,8 @@ static struct bpf_map *dev_map_alloc(union bpf_attr *attr)
 	dtab->map.key_size = attr->key_size;
 	dtab->map.value_size = attr->value_size;
 	dtab->map.max_entries = attr->max_entries;
-	dtab->map.map_flags = attr->map_flags;
+	/* device maps are read-only from the program side */
+	dtab->map.map_flags = attr->map_flags | BPF_F_RDONLY_PROG;
 	dtab->map.numa_node = bpf_map_attr_numa_node(attr);
 
 	/* make sure page count doesn't overflow */
