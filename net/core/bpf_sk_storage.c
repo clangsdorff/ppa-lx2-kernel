@@ -879,6 +879,16 @@ const struct bpf_map_ops sk_storage_map_ops = {
 };
 
 /* the cgroup sock program context is the full socket itself */
+const struct bpf_func_proto bpf_sk_storage_get_proto = {
+	.func		= bpf_sk_storage_get,
+	.gpl_only	= false,
+	.ret_type	= RET_PTR_TO_MAP_VALUE_OR_NULL,
+	.arg1_type	= ARG_CONST_MAP_PTR,
+	.arg2_type	= ARG_PTR_TO_SOCKET,
+	.arg3_type	= ARG_PTR_TO_MAP_VALUE_OR_NULL,
+	.arg4_type	= ARG_ANYTHING,
+};
+
 const struct bpf_func_proto bpf_sk_storage_get_cg_sock_proto = {
 	.func		= bpf_sk_storage_get,
 	.gpl_only	= false,

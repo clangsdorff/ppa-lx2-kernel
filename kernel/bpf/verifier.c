@@ -192,6 +192,10 @@ static const char * const reg_type_str[] = {
 	[PTR_TO_PACKET_END]	= "pkt_end",
 	[PTR_TO_MEM]		= "mem",
 	[PTR_TO_MEM_OR_NULL]	= "mem_or_null",
+	[PTR_TO_SOCKET]		= "sock",
+	[PTR_TO_SOCKET_OR_NULL] = "sock_or_null",
+	[PTR_TO_SOCK_COMMON]	= "sock_common",
+	[PTR_TO_SOCK_COMMON_OR_NULL] = "sock_common_or_null",
 };
 
 #define __BPF_FUNC_STR_FN(x) [BPF_FUNC_ ## x] = __stringify(bpf_ ## x)
@@ -813,10 +817,48 @@ static bool is_spillable_regtype(enum bpf_reg_type type)
 	case CONST_PTR_TO_MAP:
 	case PTR_TO_MEM:
 	case PTR_TO_MEM_OR_NULL:
+	case PTR_TO_SOCKET:
+	case PTR_TO_SOCKET_OR_NULL:
+	case PTR_TO_SOCK_COMMON:
+	case PTR_TO_SOCK_COMMON_OR_NULL:
 		return true;
 	default:
 		return false;
 	}
+}
+
+static bool type_is_sk_pointer(enum bpf_reg_type type)
+{
+	return type == PTR_TO_SOCKET || type == PTR_TO_SOCK_COMMON;
+}
+
+/* pointers that are NULL-checked through mark_ptr_or_null_regs() */
+static bool reg_type_is_ref_or_null(enum bpf_reg_type type)
+{
+	return type == PTR_TO_MEM_OR_NULL ||
+	       type == PTR_TO_SOCKET_OR_NULL ||
+	       type == PTR_TO_SOCK_COMMON_OR_NULL;
+}
+
+static bool reg_type_mismatch_ok(enum bpf_reg_type type)
+{
+	switch (type) {
+	case PTR_TO_CTX:
+	case PTR_TO_SOCKET:
+	case PTR_TO_SOCKET_OR_NULL:
+	case PTR_TO_SOCK_COMMON:
+	case PTR_TO_SOCK_COMMON_OR_NULL:
+		return false;
+	default:
+		return true;
+	}
+}
+
+/* ctx and socket loads are rewritten per insn, so an insn keeps one type */
+static bool reg_type_mismatch(enum bpf_reg_type src, enum bpf_reg_type prev)
+{
+	return src != prev && (!reg_type_mismatch_ok(src) ||
+			       !reg_type_mismatch_ok(prev));
 }
 
 /* check_stack_read/write functions track spill/fill of registers,
@@ -1186,6 +1228,43 @@ static int check_ctx_access(struct bpf_verifier_env *env, int insn_idx, int off,
 	return -EACCES;
 }
 
+static int check_sock_access(struct bpf_verifier_env *env, int insn_idx,
+			     u32 regno, int off, int size,
+			     enum bpf_access_type t)
+{
+	struct bpf_reg_state *regs = cur_regs(env);
+	struct bpf_reg_state *reg = &regs[regno];
+	struct bpf_insn_access_aux info = {};
+	bool valid;
+
+	if (reg->smin_value < 0) {
+		verbose("R%d min value is negative, either use unsigned index or do a if (index >=0) check.\n",
+			regno);
+		return -EACCES;
+	}
+
+	switch (reg->type) {
+	case PTR_TO_SOCK_COMMON:
+		valid = bpf_sock_common_is_valid_access(off, size, t, &info);
+		break;
+	case PTR_TO_SOCKET:
+		valid = bpf_sock_is_valid_access(off, size, t, &info);
+		break;
+	default:
+		valid = false;
+	}
+
+	if (valid) {
+		env->insn_aux_data[insn_idx].ctx_field_size =
+			info.ctx_field_size;
+		return 0;
+	}
+
+	verbose("R%d invalid %s access off=%d size=%d\n",
+		regno, reg_type_str[reg->type], off, size);
+	return -EACCES;
+}
+
 static bool __is_pointer_value(bool allow_ptr_leaks,
 			       const struct bpf_reg_state *reg)
 {
@@ -1429,9 +1508,12 @@ static int check_mem_access(struct bpf_verifier_env *env, int insn_idx, u32 regn
 			else
 				mark_reg_known_zero(regs, value_regno);
 			regs[value_regno].id = 0;
+			regs[value_regno].ref_obj_id = 0;
 			regs[value_regno].off = 0;
 			regs[value_regno].range = 0;
 			regs[value_regno].type = reg_type;
+			if (reg_type_is_ref_or_null(reg_type))
+				regs[value_regno].id = ++env->id_gen;
 		}
 
 	} else if (reg->type == PTR_TO_STACK) {
@@ -1460,6 +1542,15 @@ static int check_mem_access(struct bpf_verifier_env *env, int insn_idx, u32 regn
 		}
 		err = check_packet_access(env, regno, off, size);
 		if (!err && t == BPF_READ && value_regno >= 0)
+			mark_reg_unknown(regs, value_regno);
+	} else if (type_is_sk_pointer(reg->type)) {
+		if (t == BPF_WRITE) {
+			verbose("R%d cannot write into %s\n",
+				regno, reg_type_str[reg->type]);
+			return -EACCES;
+		}
+		err = check_sock_access(env, insn_idx, regno, off, size, t);
+		if (!err && value_regno >= 0)
 			mark_reg_unknown(regs, value_regno);
 	} else {
 		verbose("R%d invalid mem access '%s'\n",
@@ -1702,6 +1793,24 @@ static int check_func_arg(struct bpf_verifier_env *env, u32 regno,
 			return -EFAULT;
 		}
 		meta->ref_obj_id = reg->ref_obj_id;
+	} else if (arg_type == ARG_PTR_TO_SOCK_COMMON) {
+		expected_type = PTR_TO_SOCK_COMMON;
+		/* any sk pointer can be ARG_PTR_TO_SOCK_COMMON */
+		if (!type_is_sk_pointer(type))
+			goto err_type;
+		if (reg->ref_obj_id) {
+			if (meta->ref_obj_id) {
+				verbose("verifier internal error: more than one arg with ref_obj_id R%d %u %u\n",
+					regno, reg->ref_obj_id,
+					meta->ref_obj_id);
+				return -EFAULT;
+			}
+			meta->ref_obj_id = reg->ref_obj_id;
+		}
+	} else if (arg_type == ARG_PTR_TO_SOCKET) {
+		expected_type = PTR_TO_SOCKET;
+		if (type != expected_type)
+			goto err_type;
 	} else if (arg_type == ARG_CONST_ALLOC_SIZE_OR_ZERO) {
 		expected_type = SCALAR_VALUE;
 		if (type != expected_type)
@@ -1982,7 +2091,20 @@ static void clear_all_pkt_pointers(struct bpf_verifier_env *env)
 static bool is_release_function(int func_id)
 {
 	return func_id == BPF_FUNC_ringbuf_submit ||
-	       func_id == BPF_FUNC_ringbuf_discard;
+	       func_id == BPF_FUNC_ringbuf_discard ||
+	       func_id == BPF_FUNC_sk_release;
+}
+
+static bool is_acquire_function(int func_id)
+{
+	return func_id == BPF_FUNC_sk_lookup_tcp ||
+	       func_id == BPF_FUNC_sk_lookup_udp;
+}
+
+/* returns the argument pointer cast to another type, same reference */
+static bool is_ptr_cast_function(int func_id)
+{
+	return func_id == BPF_FUNC_sk_fullsock;
 }
 
 static int acquire_reference_state(struct bpf_verifier_env *env, u32 id)
@@ -2187,6 +2309,21 @@ static int check_call(struct bpf_verifier_env *env, int func_id, int insn_idx)
 		err = acquire_reference_state(env, regs[BPF_REG_0].id);
 		if (err)
 			return err;
+	} else if (fn->ret_type == RET_PTR_TO_SOCKET_OR_NULL) {
+		mark_reg_known_zero(regs, BPF_REG_0);
+		regs[BPF_REG_0].type = PTR_TO_SOCKET_OR_NULL;
+		regs[BPF_REG_0].off = 0;
+		regs[BPF_REG_0].raw = 0;
+		regs[BPF_REG_0].id = ++env->id_gen;
+		regs[BPF_REG_0].ref_obj_id = 0;
+		if (is_ptr_cast_function(func_id)) {
+			regs[BPF_REG_0].ref_obj_id = meta.ref_obj_id;
+		} else if (is_acquire_function(func_id)) {
+			regs[BPF_REG_0].ref_obj_id = regs[BPF_REG_0].id;
+			err = acquire_reference_state(env, regs[BPF_REG_0].id);
+			if (err)
+				return err;
+		}
 	} else {
 		verbose("unknown return type %d of func %s#%d\n",
 			fn->ret_type, func_id_name(func_id), func_id);
@@ -2565,6 +2702,14 @@ static int adjust_ptr_min_max_vals(struct bpf_verifier_env *env,
 	if (ptr_reg->type == PTR_TO_PACKET_END) {
 		verbose("R%d pointer arithmetic on PTR_TO_PACKET_END prohibited\n",
 			dst);
+		return -EACCES;
+	}
+	if (ptr_reg->type == PTR_TO_SOCKET ||
+	    ptr_reg->type == PTR_TO_SOCKET_OR_NULL ||
+	    ptr_reg->type == PTR_TO_SOCK_COMMON ||
+	    ptr_reg->type == PTR_TO_SOCK_COMMON_OR_NULL) {
+		verbose("R%d pointer arithmetic on %s prohibited\n",
+			dst, reg_type_str[ptr_reg->type]);
 		return -EACCES;
 	}
 
@@ -3551,10 +3696,10 @@ static void mark_map_regs(struct bpf_verifier_state *state, u32 regno,
 static void mark_mem_or_null_reg(struct bpf_reg_state *reg, u32 id,
 				 bool is_null)
 {
-	if (reg->type != PTR_TO_MEM_OR_NULL || reg->id != id)
+	if (!reg_type_is_ref_or_null(reg->type) || reg->id != id)
 		return;
 
-	/* pointer arithmetic is rejected on PTR_TO_MEM_OR_NULL, so both
+	/* pointer arithmetic is rejected on these _OR_NULL types, so both
 	 * offsets are still known zero here
 	 */
 	if (WARN_ON_ONCE(reg->smin_value || reg->smax_value ||
@@ -3566,8 +3711,12 @@ static void mark_mem_or_null_reg(struct bpf_reg_state *reg, u32 id,
 		reg->type = SCALAR_VALUE;
 		reg->ref_obj_id = 0;
 		reg->raw = 0;
-	} else {
+	} else if (reg->type == PTR_TO_MEM_OR_NULL) {
 		reg->type = PTR_TO_MEM;
+	} else if (reg->type == PTR_TO_SOCKET_OR_NULL) {
+		reg->type = PTR_TO_SOCKET;
+	} else {
+		reg->type = PTR_TO_SOCK_COMMON;
 	}
 	reg->id = 0;
 }
@@ -3580,8 +3729,10 @@ static void mark_mem_or_null_regs(struct bpf_verifier_state *state, u32 regno,
 	u32 ref_obj_id = regs[regno].ref_obj_id;
 	int i;
 
-	/* a NULL result holds no reference, forget about it */
-	if (is_null && ref_obj_id)
+	/* a NULL result holds no reference, forget about it; a NULL cast of
+	 * a referenced pointer keeps the original reference
+	 */
+	if (is_null && ref_obj_id && ref_obj_id == id)
 		release_reference_state(state, ref_obj_id);
 
 	for (i = 0; i < MAX_BPF_REG; i++)
@@ -3704,7 +3855,7 @@ static int check_cond_jmp_op(struct bpf_verifier_env *env,
 		mark_map_regs(other_branch, insn->dst_reg, opcode == BPF_JEQ);
 	} else if (BPF_SRC(insn->code) == BPF_K &&
 		   insn->imm == 0 && (opcode == BPF_JEQ || opcode == BPF_JNE) &&
-		   dst_reg->type == PTR_TO_MEM_OR_NULL) {
+		   reg_type_is_ref_or_null(dst_reg->type)) {
 		mark_mem_or_null_regs(this_branch, insn->dst_reg,
 				      opcode == BPF_JNE);
 		mark_mem_or_null_regs(other_branch, insn->dst_reg,
@@ -4215,6 +4366,10 @@ static bool regsafe(struct bpf_reg_state *rold, struct bpf_reg_state *rcur,
 		       tnum_in(rold->var_off, rcur->var_off);
 	case PTR_TO_MEM:
 	case PTR_TO_MEM_OR_NULL:
+	case PTR_TO_SOCKET:
+	case PTR_TO_SOCKET_OR_NULL:
+	case PTR_TO_SOCK_COMMON:
+	case PTR_TO_SOCK_COMMON_OR_NULL:
 		if (rcur->type != rold->type)
 			return false;
 		/* type, mem_size and fixed offset must match */
@@ -4624,9 +4779,8 @@ static int do_check(struct bpf_verifier_env *env)
 				 */
 				*prev_src_type = src_reg_type;
 
-			} else if (src_reg_type != *prev_src_type &&
-				   (src_reg_type == PTR_TO_CTX ||
-				    *prev_src_type == PTR_TO_CTX)) {
+			} else if (reg_type_mismatch(src_reg_type,
+						     *prev_src_type)) {
 				/* ABuser program is trying to use the same insn
 				 * dst_reg = *(u32*) (src_reg + off)
 				 * with different pointer types:
@@ -4671,9 +4825,8 @@ static int do_check(struct bpf_verifier_env *env)
 
 			if (*prev_dst_type == NOT_INIT) {
 				*prev_dst_type = dst_reg_type;
-			} else if (dst_reg_type != *prev_dst_type &&
-				   (dst_reg_type == PTR_TO_CTX ||
-				    *prev_dst_type == PTR_TO_CTX)) {
+			} else if (reg_type_mismatch(dst_reg_type,
+						     *prev_dst_type)) {
 				verbose("same insn cannot be used with different pointers\n");
 				return -EINVAL;
 			}
@@ -5030,6 +5183,10 @@ static int convert_ctx_accesses(struct bpf_verifier_env *env)
 	enum bpf_access_type type;
 	bool is_narrower_load;
 	u32 target_size;
+	u32 (*convert_ctx_access)(enum bpf_access_type type,
+				  const struct bpf_insn *src,
+				  struct bpf_insn *dst,
+				  struct bpf_prog *prog, u32 *target_size);
 
 	if (ops->gen_prologue) {
 		cnt = ops->gen_prologue(insn_buf, env->seen_direct_write,
@@ -5046,9 +5203,6 @@ static int convert_ctx_accesses(struct bpf_verifier_env *env)
 			delta += cnt - 1;
 		}
 	}
-
-	if (!ops->convert_ctx_access)
-		return 0;
 
 	insn = env->prog->insnsi + delta;
 
@@ -5094,8 +5248,19 @@ static int convert_ctx_accesses(struct bpf_verifier_env *env)
 			continue;
 		}
 
-		if (env->insn_aux_data[i + delta].ptr_type != PTR_TO_CTX)
+		switch (env->insn_aux_data[i + delta].ptr_type) {
+		case PTR_TO_CTX:
+			if (!ops->convert_ctx_access)
+				continue;
+			convert_ctx_access = ops->convert_ctx_access;
+			break;
+		case PTR_TO_SOCKET:
+		case PTR_TO_SOCK_COMMON:
+			convert_ctx_access = bpf_sock_convert_ctx_access;
+			break;
+		default:
 			continue;
+		}
 
 		ctx_field_size = env->insn_aux_data[i + delta].ctx_field_size;
 		size = BPF_LDST_BYTES(insn);
@@ -5126,8 +5291,8 @@ static int convert_ctx_accesses(struct bpf_verifier_env *env)
 		}
 
 		target_size = 0;
-		cnt = ops->convert_ctx_access(type, insn, insn_buf, env->prog,
-					      &target_size);
+		cnt = convert_ctx_access(type, insn, insn_buf, env->prog,
+					 &target_size);
 		if (cnt == 0 || cnt >= ARRAY_SIZE(insn_buf) ||
 		    (ctx_field_size && !target_size)) {
 			verbose("bpf verifier is misconfigured\n");
