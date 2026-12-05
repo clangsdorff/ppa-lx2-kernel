@@ -36,6 +36,7 @@ subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/config/nvim/include/gu/
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/include/taf/common/
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/include/taf/acore/
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/config/product/$(OBB_PRODUCT_NAME)/config
+subdir-ccflags-y += -Wno-undef -Wno-pragma-pack
 
 ifeq ($(strip $(MODEM_FULL_DUMP)),true)
 subdir-ccflags-y += -DMODEM_FULL_DUMP_INUSER
@@ -128,7 +129,7 @@ obj-y	+= modem_symbol.o
 # overwrite obj-m
 obj-m	:= $(BALONG_MODEM_MODULE).o
 
-subdir-ccflags-y += -DCONFIG_HISI_BALONG_MODEM -Wno-unused-function -Wno-undef -Wno-pragma-pack
+subdir-ccflags-y += -DCONFIG_HISI_BALONG_MODEM -Wno-unused-function
 
 # drv
 -include $(srctree)/drivers/hisi/modem/drv/Makefile
