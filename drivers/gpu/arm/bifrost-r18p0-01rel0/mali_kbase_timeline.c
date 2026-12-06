@@ -29,6 +29,7 @@
 
 #include <linux/anon_inodes.h>
 #include <linux/atomic.h>
+#include <linux/capability.h>
 #include <linux/file.h>
 #include <linux/mutex.h>
 #include <linux/poll.h>
@@ -246,6 +247,10 @@ int kbase_timeline_io_acquire(struct kbase_device *kbdev, u32 flags)
 	int ret;
 	u32 tlstream_enabled = TLSTREAM_ENABLED | flags;
 	struct kbase_timeline *timeline = kbdev->timeline;
+
+	/* Timeline packets carry kernel pointers */
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
 
 	if (!atomic_cmpxchg(timeline->is_enabled, 0, tlstream_enabled)) {
 		int rcode;

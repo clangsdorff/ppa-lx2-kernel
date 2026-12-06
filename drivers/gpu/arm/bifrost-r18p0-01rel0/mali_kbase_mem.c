@@ -1216,8 +1216,6 @@ int kbase_gpu_mmap(struct kbase_context *kctx, struct kbase_va_region *reg, u64 
 						alloc->imported.alias.aliased[i].length);
 				if (err)
 					goto bad_insert;
-
-				kbase_mem_phy_alloc_gpu_mapped(alloc->imported.alias.aliased[i].alloc);
 			} else {
 				err = kbase_mmu_insert_single_page(kctx,
 					reg->start_pfn + i * stride,
@@ -1275,13 +1273,6 @@ bad_insert:
 				 reg->start_pfn, reg->nr_pages,
 				 kctx->as_nr);
 
-	if (reg->gpu_alloc->type == KBASE_MEM_TYPE_ALIAS) {
-		KBASE_DEBUG_ASSERT(reg->gpu_alloc->imported.alias.aliased);
-		while (i--)
-			if (reg->gpu_alloc->imported.alias.aliased[i].alloc)
-				kbase_mem_phy_alloc_gpu_unmapped(reg->gpu_alloc->imported.alias.aliased[i].alloc);
-	}
-
 	kbase_remove_va_region(reg);
 
 	return err;
@@ -1295,7 +1286,6 @@ static void kbase_jd_user_buf_unmap(struct kbase_context *kctx,
 int kbase_gpu_munmap(struct kbase_context *kctx, struct kbase_va_region *reg)
 {
 	int err = 0;
-	size_t i;
 
 	if (reg->start_pfn == 0)
 		return 0;
@@ -1320,10 +1310,7 @@ int kbase_gpu_munmap(struct kbase_context *kctx, struct kbase_va_region *reg)
 	/* Update tracking, and other cleanup, depending on memory type. */
 	switch (reg->gpu_alloc->type) {
 	case KBASE_MEM_TYPE_ALIAS:
-		KBASE_DEBUG_ASSERT(reg->gpu_alloc->imported.alias.aliased);
-		for (i = 0; i < reg->gpu_alloc->imported.alias.nents; i++)
-			if (reg->gpu_alloc->imported.alias.aliased[i].alloc)
-				kbase_mem_phy_alloc_gpu_unmapped(reg->gpu_alloc->imported.alias.aliased[i].alloc);
+		/* Source allocs are marked unmapped when reg's alloc is put. */
 		break;
 	case KBASE_MEM_TYPE_IMPORTED_USER_BUF: {
 			struct kbase_alloc_import_user_buf *user_buf =
@@ -1336,7 +1323,7 @@ int kbase_gpu_munmap(struct kbase_context *kctx, struct kbase_va_region *reg)
 			/* The allocation could still have active mappings. */
 			if (user_buf->current_mapping_usage_count == 0) {
 				kbase_jd_user_buf_unmap(kctx, reg->gpu_alloc,
-					(reg->flags & KBASE_REG_GPU_WR));
+					(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)));
 			}
 		}
 	}
@@ -2585,8 +2572,10 @@ void kbase_mem_kref_free(struct kref *kref)
 		aliased = alloc->imported.alias.aliased;
 		if (aliased) {
 			for (i = 0; i < alloc->imported.alias.nents; i++)
-				if (aliased[i].alloc)
+				if (aliased[i].alloc) {
+					kbase_mem_phy_alloc_gpu_unmapped(aliased[i].alloc);
 					kbase_mem_phy_alloc_put(aliased[i].alloc);
+				}
 			vfree(aliased);
 		}
 		break;
@@ -3208,6 +3197,18 @@ static int kbase_jit_grow(struct kbase_context *kctx,
 		kbase_mem_pool_lock(pool);
 	}
 
+	/* The region may have grown on a GPU page fault while reg_lock was
+	 * dropped above.
+	 */
+	if (reg->gpu_alloc->nents >= info->commit_pages) {
+		kbase_mem_pool_unlock(pool);
+		spin_unlock(&kctx->mem_partials_lock);
+		goto done;
+	}
+
+	old_size = reg->gpu_alloc->nents;
+	delta = info->commit_pages - old_size;
+
 	gpu_pages = kbase_alloc_phy_pages_helper_locked(reg->gpu_alloc, pool,
 			delta, &prealloc_sas[0]);
 	if (!gpu_pages) {
@@ -3674,29 +3675,29 @@ int kbase_jd_user_buf_pin_pages(struct kbase_context *kctx,
 			alloc->imported.user_buf.nr_pages,
 #if KERNEL_VERSION(4, 4, 168) <= LINUX_VERSION_CODE && \
 KERNEL_VERSION(4, 5, 0) > LINUX_VERSION_CODE
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR) ? FOLL_WRITE : 0,
 			pages, NULL);
 #else
-			reg->flags & KBASE_REG_GPU_WR,
+			reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR),
 			0, pages, NULL);
 #endif
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0)
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR,
+			reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR),
 			0, pages, NULL);
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR) ? FOLL_WRITE : 0,
 			pages, NULL);
 #else
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR) ? FOLL_WRITE : 0,
 			pages, NULL, NULL);
 #endif
 
@@ -3722,11 +3723,8 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 	struct page **pages;
 	struct tagged_addr *pa;
 	long i;
-	int err = -ENOMEM;
-	unsigned long address;
+	int err;
 	struct device *dev;
-	unsigned long offset;
-	unsigned long local_size;
 	unsigned long gwt_mask = ~0;
 
 	err = kbase_jd_user_buf_pin_pages(kctx, reg);
@@ -3735,29 +3733,20 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 
 	alloc = reg->gpu_alloc;
 	pa = kbase_get_gpu_phy_pages(reg);
-	address = alloc->imported.user_buf.address;
 	pinned_pages = alloc->nents;
 	pages = alloc->imported.user_buf.pages;
 	dev = kctx->kbdev->dev;
-	offset = address & ~PAGE_MASK;
-	local_size = alloc->imported.user_buf.size;
 
+	err = -ENOMEM;
 	for (i = 0; i < pinned_pages; i++) {
 		dma_addr_t dma_addr;
-		unsigned long min;
 
-		min = MIN(PAGE_SIZE - offset, local_size);
-		dma_addr = dma_map_page(dev, pages[i],
-				offset, min,
-				DMA_BIDIRECTIONAL);
+		dma_addr = kbase_user_buf_dma_map_page(dev, pages[i]);
 		if (dma_mapping_error(dev, dma_addr))
 			goto unwind;
 
 		alloc->imported.user_buf.dma_addrs[i] = dma_addr;
 		pa[i] = as_tagged(page_to_phys(pages[i]));
-
-		local_size -= min;
-		offset = 0;
 	}
 
 #ifdef CONFIG_MALI_CINSTR_GWT
@@ -3774,13 +3763,13 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 	/* fall down */
 unwind:
 	alloc->nents = 0;
-	while (i--) {
-		dma_unmap_page(kctx->kbdev->dev,
-				alloc->imported.user_buf.dma_addrs[i],
-				PAGE_SIZE, DMA_BIDIRECTIONAL);
-	}
+	while (i--)
+		kbase_user_buf_dma_unmap_page(dev,
+				alloc->imported.user_buf.dma_addrs[i]);
 
-	while (++i < pinned_pages) {
+	kbase_user_buf_zap_cpu_mappings(alloc);
+
+	for (i = 0; i < pinned_pages; i++) {
 		put_page(pages[i]);
 		pages[i] = NULL;
 	}
@@ -3797,25 +3786,78 @@ static void kbase_jd_user_buf_unmap(struct kbase_context *kctx,
 {
 	long i;
 	struct page **pages;
+	struct device *dev = kctx->kbdev->dev;
+	unsigned long offset = alloc->imported.user_buf.address & ~PAGE_MASK;
 	unsigned long size = alloc->imported.user_buf.size;
 
 	KBASE_DEBUG_ASSERT(alloc->type == KBASE_MEM_TYPE_IMPORTED_USER_BUF);
 	pages = alloc->imported.user_buf.pages;
+
+	kbase_user_buf_zap_cpu_mappings(alloc);
+
 	for (i = 0; i < alloc->imported.user_buf.nr_pages; i++) { //lint !e574
-		unsigned long local_size;
+		unsigned long imported = MIN(size, PAGE_SIZE - offset);
 		dma_addr_t dma_addr = alloc->imported.user_buf.dma_addrs[i];
 
-		local_size = MIN(size, PAGE_SIZE - (dma_addr & ~PAGE_MASK));
-		dma_unmap_page(kctx->kbdev->dev, dma_addr, local_size,
-				DMA_BIDIRECTIONAL);
+		/* Keep CPU writes outside the imported range, take GPU writes
+		 * inside it.
+		 */
+		if (offset)
+			dma_sync_single_for_device(dev, dma_addr, offset,
+					DMA_BIDIRECTIONAL);
+		if (imported)
+			dma_sync_single_for_cpu(dev, dma_addr + offset,
+					imported, DMA_BIDIRECTIONAL);
+		if (offset + imported < PAGE_SIZE)
+			dma_sync_single_for_device(dev,
+					dma_addr + offset + imported,
+					PAGE_SIZE - offset - imported,
+					DMA_BIDIRECTIONAL);
+
+		dma_unmap_page_attrs(dev, dma_addr, PAGE_SIZE,
+				DMA_BIDIRECTIONAL, DMA_ATTR_SKIP_CPU_SYNC);
 		if (writeable)
 			set_page_dirty_lock(pages[i]);
 		put_page(pages[i]);
 		pages[i] = NULL;
 
-		size -= local_size;
+		size -= imported;
+		offset = 0;
 	}
 	alloc->nents = 0;
+}
+
+dma_addr_t kbase_user_buf_dma_map_page(struct device *dev, struct page *page)
+{
+	dma_addr_t dma_addr;
+
+	/* Map whole pages so the GPU never sees stale data around the
+	 * imported range, sync manually to not discard CPU writes there.
+	 */
+	dma_addr = dma_map_page_attrs(dev, page, 0, PAGE_SIZE,
+			DMA_BIDIRECTIONAL, DMA_ATTR_SKIP_CPU_SYNC);
+	if (!dma_mapping_error(dev, dma_addr))
+		dma_sync_single_for_device(dev, dma_addr, PAGE_SIZE,
+				DMA_BIDIRECTIONAL);
+
+	return dma_addr;
+}
+
+void kbase_user_buf_dma_unmap_page(struct device *dev, dma_addr_t dma_addr)
+{
+	dma_sync_single_for_device(dev, dma_addr, PAGE_SIZE, DMA_BIDIRECTIONAL);
+	dma_unmap_page_attrs(dev, dma_addr, PAGE_SIZE, DMA_BIDIRECTIONAL,
+			DMA_ATTR_SKIP_CPU_SYNC);
+}
+
+void kbase_user_buf_zap_cpu_mappings(struct kbase_mem_phy_alloc *alloc)
+{
+	struct kbase_cpu_mapping *map;
+
+	list_for_each_entry(map, &alloc->mappings, mappings_list)
+		unmap_mapping_range(map->kctx->filp->f_inode->i_mapping,
+				map->region->start_pfn << PAGE_SHIFT,
+				map->region->nr_pages << PAGE_SHIFT, 1);
 }
 
 struct kbase_mem_phy_alloc *kbase_map_external_resource(
@@ -3885,7 +3927,7 @@ void kbase_unmap_external_resource(struct kbase_context *kctx,
 						kbase_reg_current_backed_size(reg),
 						kctx->as_nr);
 
-			if (reg && ((reg->flags & KBASE_REG_GPU_WR) == 0))
+			if (reg && ((reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)) == 0))
 				writeable = false;
 
 			kbase_jd_user_buf_unmap(kctx, alloc, writeable);

@@ -128,6 +128,7 @@ struct kbase_aliased {
 struct kbase_mem_phy_alloc {
 	struct kref           kref;
 	atomic_t              gpu_mappings;
+	atomic_t              kernel_mappings;
 	size_t                nents;
 	struct tagged_addr    *pages;
 	struct list_head      mappings;
@@ -197,6 +198,16 @@ static inline void kbase_mem_phy_alloc_gpu_mapped(struct kbase_mem_phy_alloc *al
 	/* we only track mappings of NATIVE buffers */
 	if (alloc && alloc->type == KBASE_MEM_TYPE_NATIVE)
 		atomic_inc(&alloc->gpu_mappings);
+}
+
+static inline void kbase_mem_phy_alloc_kernel_mapped(struct kbase_mem_phy_alloc *alloc)
+{
+	atomic_inc(&alloc->kernel_mappings);
+}
+
+static inline void kbase_mem_phy_alloc_kernel_unmapped(struct kbase_mem_phy_alloc *alloc)
+{
+	WARN_ON(atomic_dec_return(&alloc->kernel_mappings) < 0);
 }
 
 static inline void kbase_mem_phy_alloc_gpu_unmapped(struct kbase_mem_phy_alloc *alloc)
@@ -531,6 +542,7 @@ static inline struct kbase_mem_phy_alloc *kbase_alloc_create(
 
 	kref_init(&alloc->kref);
 	atomic_set(&alloc->gpu_mappings, 0);
+	atomic_set(&alloc->kernel_mappings, 0);
 	alloc->nents = 0;
 	alloc->pages = (void *)(alloc + 1);
 	INIT_LIST_HEAD(&alloc->mappings);
@@ -1602,6 +1614,18 @@ void kbase_unmap_external_resource(struct kbase_context *kctx,
  */
 int kbase_jd_user_buf_pin_pages(struct kbase_context *kctx,
 		struct kbase_va_region *reg);
+
+dma_addr_t kbase_user_buf_dma_map_page(struct device *dev, struct page *page);
+void kbase_user_buf_dma_unmap_page(struct device *dev, dma_addr_t dma_addr);
+
+/**
+ * kbase_user_buf_zap_cpu_mappings - Remove CPU mappings of a user buffer.
+ * @alloc: The imported user buffer allocation.
+ *
+ * Must be called before the pages of @alloc are unpinned, otherwise CPU
+ * mappings could keep pointing at pages given back to the kernel.
+ */
+void kbase_user_buf_zap_cpu_mappings(struct kbase_mem_phy_alloc *alloc);
 
 /**
  * kbase_sticky_resource_init - Initialize sticky resource management.
