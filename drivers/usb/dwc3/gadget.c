@@ -254,6 +254,9 @@ int dwc3_send_gadget_generic_command(struct dwc3 *dwc, unsigned cmd, u32 param)
 	int		ret = 0;
 	u32		reg;
 
+	if (dwc->gadget_hw_off)
+		return -ESHUTDOWN;
+
 	dwc3_writel(dwc->regs, DWC3_DGCMDPAR, param);
 	dwc3_writel(dwc->regs, DWC3_DGCMD, cmd | DWC3_DGCMD_CMDACT);
 
@@ -346,6 +349,9 @@ int dwc3_send_gadget_ep_cmd(struct dwc3_ep *dep, unsigned cmd,
 
 	int			cmd_status = 0;
 	int			ret = -EINVAL;
+
+	if (dwc->gadget_hw_off)
+		return -ESHUTDOWN;
 
 	/*
 	 * When operating in USB 2.0 speeds (HS/FS), if GUSB2PHYCFG.ENBLSLPM or
@@ -929,6 +935,11 @@ static int dwc3_gadget_ep_enable(struct usb_ep *ep,
 	dwc = dep->dwc;
 
 	spin_lock_irqsave(&dwc->lock, flags);
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return -ESHUTDOWN;
+	}
+
 	if (dep->flags & DWC3_EP_ENABLED) {
 		spin_unlock_irqrestore(&dwc->lock, flags);
 		dev_WARN_ONCE(dwc->dev, true, "%s is already enabled\n",dep->name);
@@ -961,6 +972,11 @@ static int dwc3_gadget_ep_disable(struct usb_ep *ep)
 		dev_WARN_ONCE(dwc->dev, true, "%s is already disabled\n",
 				dep->name);
 		return 0;
+	}
+
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return -ESHUTDOWN;
 	}
 
 	ret = __dwc3_gadget_ep_disable(dep);
@@ -1553,7 +1569,10 @@ static int dwc3_gadget_ep_queue(struct usb_ep *ep, struct usb_request *request,
 	int				ret;
 
 	spin_lock_irqsave(&dwc->lock, flags);
-	ret = __dwc3_gadget_ep_queue(dep, req);
+	if (dwc->gadget_hw_off)
+		ret = -ESHUTDOWN;
+	else
+		ret = __dwc3_gadget_ep_queue(dep, req);
 	spin_unlock_irqrestore(&dwc->lock, flags);
 
 	return ret;
@@ -1586,6 +1605,9 @@ static int dwc3_gadget_ep_dequeue(struct usb_ep *ep,
 				break;
 		}
 		if (r == req) {
+			if (dwc->gadget_hw_off)
+				goto out1;
+
 			/* wait until it is processed */
 			dwc3_stop_active_transfer(dwc, dep->number, true);
 			udelay(100);
@@ -1748,7 +1770,10 @@ static int dwc3_gadget_ep_set_halt(struct usb_ep *ep, int value)
 	int				ret;
 
 	spin_lock_irqsave(&dwc->lock, flags);
-	ret = __dwc3_gadget_ep_set_halt(dep, value, false);
+	if (dwc->gadget_hw_off)
+		ret = -ESHUTDOWN;
+	else
+		ret = __dwc3_gadget_ep_set_halt(dep, value, false);
 	spin_unlock_irqrestore(&dwc->lock, flags);
 
 	return ret;
@@ -1762,6 +1787,11 @@ static int dwc3_gadget_ep_set_wedge(struct usb_ep *ep)
 	int				ret;
 
 	spin_lock_irqsave(&dwc->lock, flags);
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return -ESHUTDOWN;
+	}
+
 	dep->flags |= DWC3_EP_WEDGE;
 
 	if (dep->number == 0 || dep->number == 1)
@@ -1808,6 +1838,9 @@ static const struct usb_ep_ops dwc3_gadget_ep_ops = {
 static int dwc3_gadget_get_frame(struct usb_gadget *g)
 {
 	struct dwc3		*dwc = gadget_to_dwc(g);
+
+	if (dwc->gadget_hw_off)
+		return 0;
 
 	return __dwc3_gadget_get_frame(dwc);
 }
@@ -1883,7 +1916,10 @@ static int dwc3_gadget_wakeup(struct usb_gadget *g)
 	int			ret;
 
 	spin_lock_irqsave(&dwc->lock, flags);
-	ret = __dwc3_gadget_wakeup(dwc);
+	if (dwc->gadget_hw_off)
+		ret = -EINVAL;
+	else
+		ret = __dwc3_gadget_wakeup(dwc);
 	spin_unlock_irqrestore(&dwc->lock, flags);
 
 	return ret;
@@ -1960,7 +1996,7 @@ static int dwc3_gadget_run_stop(struct dwc3 *dwc, int is_on, int suspend)
 	u32			timeout = 500;
 	int			ret;
 
-	if (pm_runtime_suspended(dwc->dev))
+	if (pm_runtime_suspended(dwc->dev) || dwc->gadget_hw_off)
 		return 0;
 
 	if (is_on) {
@@ -2025,6 +2061,14 @@ static int dwc3_gadget_pullup(struct usb_gadget *g, int is_on)
 	is_on = !!is_on;
 	pr_info("%s:pull up %d\n", __func__, is_on);
 
+	spin_lock_irqsave(&dwc->lock, flags);
+	if (dwc->gadget_hw_off) {
+		dwc->gadget_pullup = is_on;
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return 0;
+	}
+	spin_unlock_irqrestore(&dwc->lock, flags);
+
 	/*
 	 * Per databook, when we want to stop the gadget, if a control transfer
 	 * is still in process, complete it and get the core into setup phase.
@@ -2043,6 +2087,11 @@ static int dwc3_gadget_pullup(struct usb_gadget *g, int is_on)
 
 	spin_lock_irqsave(&dwc->lock, flags);
 	dwc->gadget_pullup = is_on ? 1 : 0;
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return 0;
+	}
+
 	if (dwc->pcd_suspended) {
 		pr_info("%s: pcd suspended, not pullup %d\n", __func__, is_on);
 		spin_unlock_irqrestore(&dwc->lock, flags);
@@ -2240,7 +2289,7 @@ static int dwc3_gadget_start(struct usb_gadget *g,
 
 	dwc->gadget_driver	= driver;
 
-	if (!dwc->pcd_suspended)
+	if (!dwc->pcd_suspended && !dwc->gadget_hw_off)
 		__dwc3_gadget_start(dwc);
 
 	spin_unlock_irqrestore(&dwc->lock, flags);
@@ -2269,7 +2318,7 @@ static int dwc3_gadget_stop(struct usb_gadget *g)
 	pr_info("%s+\n", __func__);
 	spin_lock_irqsave(&dwc->lock, flags);
 
-	if (pm_runtime_suspended(dwc->dev))
+	if (pm_runtime_suspended(dwc->dev) || dwc->gadget_hw_off)
 		goto out;
 
 	__dwc3_gadget_stop(dwc);
@@ -2304,6 +2353,12 @@ static void dwc3_gadget_set_speed(struct usb_gadget *g,
 	u32			reg;
 
 	spin_lock_irqsave(&dwc->lock, flags);
+	dwc->gadget_speed = speed;
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return;
+	}
+
 	reg = dwc3_readl(dwc->regs, DWC3_DCFG);
 	reg &= ~(DWC3_DCFG_SPEED_MASK);
 
@@ -3440,7 +3495,7 @@ static irqreturn_t dwc3_thread_interrupt(int irq, void *_evt)
 
 	local_bh_disable();
 	spin_lock_irqsave(&dwc->lock, flags);
-	if (!dwc->pcd_suspended)
+	if (!dwc->pcd_suspended && !dwc->gadget_hw_off)
 		ret = dwc3_process_event_buf(evt);
 	spin_unlock_irqrestore(&dwc->lock, flags);
 	local_bh_enable();
@@ -3454,6 +3509,9 @@ static irqreturn_t dwc3_check_event_buf(struct dwc3_event_buffer *evt)
 	u32 amount;
 	u32 count;
 	u32 reg;
+
+	if (dwc->gadget_hw_off)
+		return IRQ_NONE;
 
 	if (pm_runtime_suspended(dwc->dev)) {
 		dwc->pending_events = true;
@@ -3513,6 +3571,9 @@ static irqreturn_t dwc3_interrupt(int irq, void *_evt)
 	struct dwc3_event_buffer	*evt = _evt;
 	irqreturn_t			ret = IRQ_NONE;
 	struct dwc3 *dwc = evt->dwc;
+
+	if (dwc->gadget_hw_off)
+		return IRQ_NONE;
 
 	ret = dwc3_check_event_buf(evt);
 
@@ -3653,6 +3714,7 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 		goto err5;
 	}
 
+	dwc->gadget_registered = true;
 	dwc3_gadget_set_speed(&dwc->gadget, dwc->maximum_speed);
 
 	return 0;
@@ -3682,8 +3744,10 @@ err0:
 void dwc3_gadget_exit(struct dwc3 *dwc)
 {
 	usb_del_gadget_udc(&dwc->gadget);
+	dwc->gadget_registered = false;
 
-	(void)__dwc3_gadget_stop(dwc);
+	if (!dwc->gadget_hw_off)
+		__dwc3_gadget_stop(dwc);
 
 	free_irq(dwc->irq_gadget, dwc->ev_buf);
 	tasklet_kill(&dwc->bh);
@@ -3720,7 +3784,7 @@ static void dwc3_gadget_cleanup_irq(struct dwc3 *dwc)
 
 int dwc3_gadget_suspend(struct dwc3 *dwc)
 {
-	if (!dwc->gadget_driver)
+	if (!dwc->gadget_driver || dwc->gadget_hw_off)
 		return 0;
 
 	dwc3_gadget_run_stop(dwc, false, false);
@@ -3739,7 +3803,7 @@ int dwc3_gadget_resume(struct dwc3 *dwc)
 {
 	int			ret;
 
-	if (!dwc->gadget_driver)
+	if (!dwc->gadget_driver || dwc->gadget_hw_off)
 		return 0;
 
 	ret = __dwc3_gadget_start(dwc);
@@ -3759,6 +3823,82 @@ err1:
 
 err0:
 	return ret;
+}
+
+/**
+ * dwc3_gadget_offline - keep the udc registered while the core is not in
+ * device role
+ * @dwc: pointer to our controller context structure
+ *
+ * Stops the controller and disconnects the gadget driver, but leaves the udc
+ * and the bound gadget driver in place. The softconnect and driver state are
+ * kept and applied again by dwc3_gadget_online(). Must be called while the
+ * core is still powered. Nothing touches the registers after this returns.
+ */
+void dwc3_gadget_offline(struct dwc3 *dwc)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	if (dwc->gadget_hw_off) {
+		spin_unlock_irqrestore(&dwc->lock, flags);
+		return;
+	}
+
+	if (dwc->gadget_driver && !dwc->pcd_suspended) {
+		dwc3_gadget_run_stop(dwc, false, false);
+		dwc3_disconnect_gadget(dwc);
+		__dwc3_gadget_stop(dwc);
+	}
+
+	dwc->pullups_connected = false;
+	dwc->connected = false;
+	dwc->setup_packet_pending = false;
+	dwc->ep0state = EP0_SETUP_PHASE;
+	dwc->gadget.speed = USB_SPEED_UNKNOWN;
+	usb_gadget_set_state(&dwc->gadget, USB_STATE_NOTATTACHED);
+	dwc->gadget_hw_off = true;
+	spin_unlock_irqrestore(&dwc->lock, flags);
+
+	synchronize_irq(dwc->irq_gadget);
+	tasklet_kill(&dwc->bh);
+}
+
+/**
+ * dwc3_gadget_online - bring a registered gadget back after a switch to
+ * device role
+ * @dwc: pointer to our controller context structure
+ *
+ * The core has to be initialized and in device role. Starts the gadget driver
+ * that was bound while offline and applies the stored softconnect.
+ */
+void dwc3_gadget_online(struct dwc3 *dwc)
+{
+	unsigned long flags;
+	int ret;
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	dwc->gadget_hw_off = false;
+	spin_unlock_irqrestore(&dwc->lock, flags);
+
+	dwc3_gadget_set_speed(&dwc->gadget, dwc->gadget_speed);
+
+	if (dwc->gadget_driver && dwc->gadget_pullup &&
+	    phy_reset(dwc->usb2_generic_phy))
+		pr_err("dwc3:phy reset failed\n");
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	dwc->pcd_suspended = 0;
+	if (dwc->gadget_driver) {
+		ret = __dwc3_gadget_start(dwc);
+		if (ret) {
+			dev_err(dwc->dev, "failed to start gadget\n");
+		} else if (dwc->gadget_pullup) {
+			dwc3_pullup_notify();
+			dwc3_gadget_run_stop(dwc, true, false);
+		}
+	}
+	spin_unlock_irqrestore(&dwc->lock, flags);
 }
 
 void dwc3_gadget_process_pending_events(struct dwc3 *dwc)

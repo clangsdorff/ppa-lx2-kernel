@@ -837,10 +837,14 @@ struct dwc3_scratchpad_array {
  * @nr_scratch: number of scratch buffers
  * @u1u2: only used on revisions <1.83a for workaround
  * @maximum_speed: maximum speed requested (mainly for testing purposes)
+ * @gadget_speed: speed last requested by the udc core, applied on role switch
  * @revision: revision register contents
  * @dr_mode: requested mode of operation
  * @current_dr_role: current role of operation when in dual-role mode
  * @desired_dr_role: desired role of operation when in dual-role mode
+ * @gadget_hw_off: gadget is registered but the core is not in device role,
+ *	the registers must not be touched
+ * @gadget_registered: the udc is registered with the udc core
  * @edev: extcon handle
  * @edev_nb: extcon notifier
  * @hsphy_mode: UTMI phy mode, one of following:
@@ -973,6 +977,7 @@ struct dwc3 {
 	u32			nr_scratch;
 	u32			u1u2;
 	u32			maximum_speed;
+	enum usb_device_speed	gadget_speed;
 
 	/*
 	 * All 3.1 IP version constants are greater than the 3.0 IP
@@ -1086,6 +1091,8 @@ struct dwc3 {
 	unsigned		tx_de_emphasis:2;
 	unsigned		gadget_pullup:1;
 	unsigned		pcd_suspended:1;
+	unsigned		gadget_hw_off:1;
+	unsigned		gadget_registered:1;
 	unsigned		dis_split_quirk:1;
 	unsigned		gctl_reset_quirk:1;
 	unsigned		dis_pipe_clk_quirk:1;
@@ -1294,6 +1301,8 @@ extern struct atomic_notifier_head device_event_nh;
 #if IS_ENABLED(CONFIG_USB_DWC3_GADGET) || IS_ENABLED(CONFIG_USB_DWC3_DUAL_ROLE)
 int dwc3_gadget_init(struct dwc3 *dwc);
 void dwc3_gadget_exit(struct dwc3 *dwc);
+void dwc3_gadget_online(struct dwc3 *dwc);
+void dwc3_gadget_offline(struct dwc3 *dwc);
 int dwc3_gadget_set_test_mode(struct dwc3 *dwc, unsigned int mode);
 int dwc3_gadget_get_link_state(struct dwc3 *dwc);
 int dwc3_gadget_set_link_state(struct dwc3 *dwc, enum dwc3_link_state state);
@@ -1304,6 +1313,10 @@ int dwc3_send_gadget_generic_command(struct dwc3 *dwc, unsigned cmd, u32 param);
 static inline int dwc3_gadget_init(struct dwc3 *dwc)
 { return 0; }
 static inline void dwc3_gadget_exit(struct dwc3 *dwc)
+{ }
+static inline void dwc3_gadget_online(struct dwc3 *dwc)
+{ }
+static inline void dwc3_gadget_offline(struct dwc3 *dwc)
 { }
 static inline int dwc3_gadget_set_test_mode(struct dwc3 *dwc, int mode)
 { return 0; }

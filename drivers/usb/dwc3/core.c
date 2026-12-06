@@ -206,7 +206,8 @@ static void __dwc3_set_mode(struct dwc3 *dwc)
 		break;
 	case DWC3_GCTL_PRTCAP_DEVICE:
 		dwc3_debugfs_exit(dwc);
-		dwc3_gadget_exit(dwc);
+		if (dwc->gadget_registered)
+			dwc3_gadget_offline(dwc);
 		dwc3_event_buffers_cleanup(dwc);
 		break;
 	default:
@@ -266,9 +267,13 @@ static void __dwc3_set_mode(struct dwc3 *dwc)
 		dwc3_lscdtimer_set();
 		hisi_dwc3_platform_device_quirks();
 
-		ret = dwc3_gadget_init(dwc);
-		if (ret)
-			dev_err(dwc->dev, "failed to initialize peripheral\n");
+		if (dwc->gadget_registered) {
+			dwc3_gadget_online(dwc);
+		} else {
+			ret = dwc3_gadget_init(dwc);
+			if (ret)
+				dev_err(dwc->dev, "failed to initialize peripheral\n");
+		}
 
 		dwc3_debugfs_init(dwc);
 		break;
@@ -1138,8 +1143,21 @@ static int dwc3_core_init_mode(struct dwc3 *dwc)
 		}
 		break;
 	case USB_DR_MODE_OTG:
+		/* keep the udc registered while no cable selects a role */
+		dwc->gadget_hw_off = true;
+		ret = dwc3_gadget_init(dwc);
+		if (ret) {
+			dwc->gadget_hw_off = false;
+			if (ret == -EPROBE_DEFER)
+				return ret;
+			dev_err(dev, "failed to register offline gadget\n");
+		}
+
 		ret = dwc3_drd_init(dwc);
 		if (ret) {
+			if (dwc->gadget_registered)
+				dwc3_gadget_exit(dwc);
+			dwc->gadget_hw_off = false;
 			if (ret != -EPROBE_DEFER)
 				dev_err(dev, "failed to initialize dual-role\n");
 			return ret;
