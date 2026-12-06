@@ -85,6 +85,7 @@ struct bpf_map {
 	u32 id;
 	int numa_node;
 	bool unpriv_array;
+	bool frozen; /* write-once */
 	char name[BPF_OBJ_NAME_LEN];
 	struct btf *btf;
 	u32 btf_key_type_id;
