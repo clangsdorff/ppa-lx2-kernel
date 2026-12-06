@@ -12,7 +12,7 @@
 #include <linux/spi/spidev.h>
 #include <linux/uaccess.h>
 
-int sil_spi_mhz = 10;
+int sil_spi_mhz = 8;
 module_param(sil_spi_mhz, int, 0644);
 int sil_rd_chunk = 84;
 module_param(sil_rd_chunk, int, 0644);

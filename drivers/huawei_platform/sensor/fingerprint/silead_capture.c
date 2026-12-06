@@ -232,8 +232,10 @@ long silead_capture_frame(struct fp_data *fp, void __user *argp)
 
 	r = silead_poll_bf_ready(s, ctrl, poll_us, timeout_ms);
 	if (r) {
-		if (r == -ETIMEDOUT)
+		if (r == -ETIMEDOUT) {
+			silead_inval_cache(s);
 			req.out_status = SIL_CAP_STATUS_TIMEOUT;
+		}
 		goto out_vote;
 	}
 
