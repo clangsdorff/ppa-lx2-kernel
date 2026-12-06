@@ -68,6 +68,7 @@ extern void fscrypt_restore_control_page(struct page *);
 /* policy.c */
 extern int fscrypt_ioctl_set_policy(struct file *, const void __user *);
 extern int fscrypt_ioctl_get_policy(struct file *, void __user *);
+extern int fscrypt_ioctl_get_policy_ex(struct file *, void __user *);
 extern int fscrypt_has_permitted_context(struct inode *, struct inode *);
 extern int fscrypt_inherit_context(struct inode *, struct inode *,
 					void *, bool);
@@ -83,6 +84,13 @@ extern int fscrypt_derive_gcm_key(struct crypto_aead *,
 extern struct key *fscrypt_request_key(const u8 *, const u8 *, int);
 extern int fscrypt_get_encryption_info(struct inode *);
 extern void fscrypt_put_encryption_info(struct inode *);
+extern int fscrypt_drop_inode(struct inode *);
+
+/* keyring.c */
+extern int fscrypt_ioctl_add_key(struct file *, void __user *);
+extern int fscrypt_ioctl_remove_key(struct file *, void __user *);
+extern int fscrypt_ioctl_remove_key_all_users(struct file *, void __user *);
+extern int fscrypt_ioctl_get_key_status(struct file *, void __user *);
 #ifdef CONFIG_HWAA
 extern int hwaa_get_context(struct inode *);
 #endif

@@ -80,7 +80,77 @@ extern bool fscrypt_fname_encrypted_size(const struct inode *inode,
 					 u32 orig_len, u32 max_len,
 					 u32 *encrypted_len_ret);
 
+/*
+ * Secret key material of a master key in the filesystem-level keyring.  A size
+ * of 0 means the secret has been removed.
+ */
+struct fscrypt_master_key_secret {
+	u32 size;
+	u8 raw[FS_MAX_KEY_SIZE];
+};
+
+/*
+ * Payload of a key in ->s_master_keys.  Only v1 (descriptor) keys exist, so
+ * unlike upstream there is no ->mk_users.
+ */
+struct fscrypt_master_key {
+	/* Protects ->mk_secret; also held while linking inodes below */
+	struct fscrypt_master_key_secret	mk_secret;
+	struct rw_semaphore			mk_secret_sem;
+
+	struct fscrypt_key_specifier		mk_spec;
+
+	/*
+	 * One reference for the secret being present, plus one per inode in
+	 * ->mk_decrypted_inodes.  At 0 the key is removed from ->s_master_keys.
+	 */
+	refcount_t				mk_refcount;
+
+	/* Inodes using this key, linked via fscrypt_info::ci_mk_link */
+	struct list_head			mk_decrypted_inodes;
+	spinlock_t				mk_decrypted_inodes_lock;
+};
+
+static inline bool
+is_master_key_secret_present(const struct fscrypt_master_key_secret *secret)
+{
+	/* Also called without ->mk_secret_sem; only presence matters */
+	return READ_ONCE(secret->size) != 0;
+}
+
+static inline const char *master_key_spec_type(
+				const struct fscrypt_key_specifier *spec)
+{
+	switch (spec->type) {
+	case FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR:
+		return "descriptor";
+	case FSCRYPT_KEY_SPEC_TYPE_IDENTIFIER:
+		return "identifier";
+	}
+	return "[unknown]";
+}
+
+static inline int master_key_spec_len(const struct fscrypt_key_specifier *spec)
+{
+	switch (spec->type) {
+	case FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR:
+		return FS_KEY_DESCRIPTOR_SIZE;
+	case FSCRYPT_KEY_SPEC_TYPE_IDENTIFIER:
+		return FSCRYPT_KEY_IDENTIFIER_SIZE;
+	}
+	return 0;
+}
+
+/* keyring.c */
+extern struct key *
+fscrypt_find_master_key(struct super_block *sb,
+			const struct fscrypt_key_specifier *mk_spec);
+extern int __init fscrypt_init_keyring(void);
+
 /* keyinfo.c */
+extern int fscrypt_set_master_key_gcm(struct inode *inode,
+				      const u8 descriptor[FS_KEY_DESCRIPTOR_SIZE],
+				      struct crypto_aead *tfm);
 extern void __exit fscrypt_essiv_cleanup(void);
 
 #endif /* _FSCRYPT_PRIVATE_H */

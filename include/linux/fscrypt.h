@@ -29,6 +29,14 @@ struct fscrypt_info;
 /* Maximum value for the third parameter of fscrypt_operations.set_context(). */
 #define FSCRYPT_SET_CONTEXT_MAX_SIZE	108
 
+#ifdef CONFIG_FS_ENCRYPTION
+extern void fscrypt_sb_free(struct super_block *sb);
+#else
+static inline void fscrypt_sb_free(struct super_block *sb)
+{
+}
+#endif
+
 #if __FS_HAS_ENCRYPTION
 #include <linux/fscrypt_supp.h>
 #else

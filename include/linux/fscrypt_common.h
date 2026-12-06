@@ -67,6 +67,18 @@ struct fscrypt_info {
 	int ci_key_len;
 	int ci_key_index;
 	u8  ci_hw_enc_flag;
+
+	/* Back-pointer to the inode, used when its master key is removed */
+	struct inode *ci_inode;
+
+	/*
+	 * Master key in the filesystem-level keyring this key was derived
+	 * from, or NULL if it came from a process-subscribed keyring.
+	 */
+	struct key *ci_mk;
+
+	/* Link in ci_mk's list of inodes using it */
+	struct list_head ci_mk_link;
 };
 
 #ifdef CONFIG_HWAA

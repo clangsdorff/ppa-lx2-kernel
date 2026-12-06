@@ -196,18 +196,95 @@ invalid:
 	return ERR_PTR(-ENOKEY);
 }
 
-/* Find the master key, then derive the inode's actual encryption key */
-static int find_and_derive_key(const struct inode *inode,
-			       struct fscrypt_info *crypt_info,
-			       const struct fscrypt_context *ctx,
-			       u8 *derived_key, unsigned int derived_keysize)
+/* Unwrap the inode's key with the GCM key at the start of the master key */
+static int derive_key_from_master(const u8 *master_raw,
+				  struct fscrypt_info *crypt_info,
+				  const struct fscrypt_context *ctx,
+				  u8 *derived_key, unsigned int derived_keysize)
 {
-	struct key *key;
-	const struct fscrypt_key *payload;
-	struct crypto_aead *tfm = NULL;
+	struct crypto_aead *tfm;
 	u8 plain_text[FS_KEY_DERIVATION_CIPHER_SIZE] = {0};
 	int err;
 
+	crypt_info->ci_key_index = (int) *(master_raw + 63) & 0xff;
+
+	tfm = (struct crypto_aead *)crypto_alloc_aead("gcm(aes)", 0, 0);
+	if (IS_ERR(tfm)) {
+		pr_err("fscrypt %s : tfm allocation failed!\n", __func__);
+		return (int)PTR_ERR(tfm);
+	}
+	err = fscrypt_set_gcm_key(tfm, master_raw);
+	if (err)
+		goto out;
+	err = fscrypt_derive_gcm_key(tfm, ctx->nonce, plain_text, (u8 *)ctx->iv, 0);
+	if (err)
+		goto out;
+	memcpy(derived_key, plain_text, derived_keysize);
+	crypt_info->ci_gtfm = tfm;
+	memzero_explicit(plain_text, sizeof(plain_text));
+	return 0;
+
+out:
+	crypto_free_aead(tfm);
+	memzero_explicit(plain_text, sizeof(plain_text));
+	return err;
+}
+
+/*
+ * Find the master key, then derive the inode's actual encryption key.
+ *
+ * The filesystem-level keyring is searched first.  If the master key is found
+ * there, the corresponding 'struct key' is returned in *master_key_ret with
+ * ->mk_secret_sem read-locked.  This is needed to ensure that only one task
+ * links the fscrypt_info into ->mk_decrypted_inodes, and to synchronize the
+ * master key being removed with a new inode starting to use it.
+ *
+ * Otherwise fall back to the current task's subscribed keyrings.
+ */
+static int find_and_derive_key(const struct inode *inode,
+			       struct fscrypt_info *crypt_info,
+			       const struct fscrypt_context *ctx,
+			       u8 *derived_key, unsigned int derived_keysize,
+			       struct key **master_key_ret)
+{
+	struct key *key;
+	const struct fscrypt_key *payload;
+	struct fscrypt_key_specifier mk_spec;
+	struct fscrypt_master_key *mk;
+	int err;
+
+	memset(&mk_spec, 0, sizeof(mk_spec));
+	mk_spec.type = FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR;
+	memcpy(mk_spec.u.descriptor, ctx->master_key_descriptor,
+	       FS_KEY_DESCRIPTOR_SIZE);
+
+	key = fscrypt_find_master_key(inode->i_sb, &mk_spec);
+	if (!IS_ERR(key)) {
+		mk = key->payload.data[0];
+		down_read(&mk->mk_secret_sem);
+
+		/* Has the secret been removed (via FS_IOC_REMOVE_ENCRYPTION_KEY)? */
+		if (!is_master_key_secret_present(&mk->mk_secret)) {
+			err = -ENOKEY;
+			goto out_release_mk;
+		}
+		err = derive_key_from_master(mk->mk_secret.raw, crypt_info,
+					     ctx, derived_key,
+					     derived_keysize);
+		if (err)
+			goto out_release_mk;
+		*master_key_ret = key;
+		return 0;
+
+out_release_mk:
+		up_read(&mk->mk_secret_sem);
+		key_put(key);
+		return err;
+	}
+	if (key != ERR_PTR(-ENOKEY))
+		return PTR_ERR(key);
+
+	/* Legacy fallback; must not take precedence over filesystem keys. */
 	key = find_and_lock_process_key(ctx, FS_KEY_DESC_PREFIX,
 					ctx->master_key_descriptor,
 					derived_keysize, &payload);
@@ -219,32 +296,78 @@ static int find_and_derive_key(const struct inode *inode,
 	if (IS_ERR(key))
 		return PTR_ERR(key);
 
-	crypt_info->ci_key_index = (int) *(payload->raw + 63) & 0xff;
-
-	tfm = (struct crypto_aead *)crypto_alloc_aead("gcm(aes)", 0, 0);
-	if (IS_ERR(tfm)) {
-		up_read(&key->sem);
-		err = (int)PTR_ERR(tfm);
-		tfm = NULL;
-		pr_err("fscrypt %s : tfm allocation failed!\n", __func__);
-		goto out;
-	}
-	err = fscrypt_set_gcm_key(tfm, payload->raw);
-	if (err)
-		goto out;
-	err = fscrypt_derive_gcm_key(tfm, ctx->nonce, plain_text, (u8 *)ctx->iv, 0);
-	if (err)
-		goto out;
-	memcpy(derived_key, plain_text, derived_keysize);
-	crypt_info->ci_gtfm = tfm;
+	err = derive_key_from_master(payload->raw, crypt_info, ctx,
+				     derived_key, derived_keysize);
 	up_read(&key->sem);
 	key_put(key);
-	return 0;
+	return err;
+}
 
-out:
-	if (tfm)
-		crypto_free_aead(tfm);
+/*
+ * Set up @tfm with the GCM key held in the master key for @descriptor, looking
+ * in the filesystem-level keyring first and then in the task's keyrings.
+ */
+int fscrypt_set_master_key_gcm(struct inode *inode,
+			       const u8 descriptor[FS_KEY_DESCRIPTOR_SIZE],
+			       struct crypto_aead *tfm)
+{
+	struct fscrypt_key_specifier mk_spec;
+	struct fscrypt_master_key *mk;
+	struct fscrypt_key *master_key;
+	const struct user_key_payload *ukp;
+	struct key *key;
+	int err;
+
+	memset(&mk_spec, 0, sizeof(mk_spec));
+	mk_spec.type = FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR;
+	memcpy(mk_spec.u.descriptor, descriptor, FS_KEY_DESCRIPTOR_SIZE);
+
+	key = fscrypt_find_master_key(inode->i_sb, &mk_spec);
+	if (!IS_ERR(key)) {
+		mk = key->payload.data[0];
+		down_read(&mk->mk_secret_sem);
+		if (is_master_key_secret_present(&mk->mk_secret))
+			err = fscrypt_set_gcm_key(tfm, mk->mk_secret.raw);
+		else
+			err = -ENOKEY;
+		up_read(&mk->mk_secret_sem);
+		key_put(key);
+		return err;
+	}
+	if (key != ERR_PTR(-ENOKEY))
+		return PTR_ERR(key);
+
+	key = fscrypt_request_key(descriptor, FS_KEY_DESC_PREFIX,
+				  FS_KEY_DESC_PREFIX_SIZE);
+	if (IS_ERR(key) && inode->i_sb->s_cop->key_prefix) {
+		const u8 *prefix = inode->i_sb->s_cop->key_prefix;
+
+		key = fscrypt_request_key(descriptor, prefix, strlen(prefix));
+	}
+	if (IS_ERR(key))
+		return PTR_ERR(key);
+
+	if (key->type != &key_type_logon) {
+		printk_once(KERN_WARNING "%s: key type must be logon\n",
+			    __func__);
+		err = -ENOKEY;
+		goto out_put_key;
+	}
+
+	down_read(&key->sem);
+	ukp = user_key_payload_locked(key);
+	if (!ukp) {
+		err = -EKEYREVOKED;
+	} else if (ukp->datalen != sizeof(struct fscrypt_key)) {
+		err = -EINVAL;
+	} else {
+		master_key = (struct fscrypt_key *)ukp->data;
+		/* user space might pass FS_AES_256_XTS_KEY_SIZE */
+		master_key->size = FS_AES_256_GCM_KEY_SIZE;
+		err = fscrypt_set_gcm_key(tfm, master_key->raw);
+	}
 	up_read(&key->sem);
+out_put_key:
 	key_put(key);
 	return err;
 }
@@ -348,6 +471,22 @@ static void put_crypt_info(struct fscrypt_info *ci)
 		crypto_free_aead(ci->ci_gtfm);
 	crypto_free_skcipher(ci->ci_ctfm);
 	crypto_free_cipher(ci->ci_essiv_tfm);
+	if (ci->ci_mk) {
+		struct key *mk_key = ci->ci_mk;
+		struct fscrypt_master_key *mk = mk_key->payload.data[0];
+
+		/*
+		 * Remove this inode from the list of inodes that were unlocked
+		 * with the master key.  If it was the last one on a key whose
+		 * secret was already removed, drop the key from the keyring.
+		 */
+		spin_lock(&mk->mk_decrypted_inodes_lock);
+		list_del(&ci->ci_mk_link);
+		spin_unlock(&mk->mk_decrypted_inodes_lock);
+		if (refcount_dec_and_test(&mk->mk_refcount))
+			key_invalidate(mk_key);
+		key_put(mk_key);
+	}
 	kmem_cache_free(fscrypt_info_cachep, ci);
 }
 
@@ -424,6 +563,7 @@ int fscrypt_get_encryption_info(struct inode *inode)
 	struct fscrypt_context ctx;
 	struct crypto_skcipher *ctfm;
 	struct fscrypt_mode *mode;
+	struct key *master_key = NULL;
 	u8 *raw_key = NULL;
 	int res;
 	int flag = 0;
@@ -474,10 +614,11 @@ int fscrypt_get_encryption_info(struct inode *inode)
 	if (ctx.flags & ~FS_POLICY_FLAGS_VALID)
 		return -EINVAL;
 
-	crypt_info = kmem_cache_alloc(fscrypt_info_cachep, GFP_NOFS);
+	crypt_info = kmem_cache_zalloc(fscrypt_info_cachep, GFP_NOFS);
 	if (!crypt_info)
 		return -ENOMEM;
 
+	crypt_info->ci_inode = inode;
 	crypt_info->ci_flags = ctx.flags;
 	crypt_info->ci_data_mode = ctx.contents_encryption_mode;
 	crypt_info->ci_filename_mode = ctx.filenames_encryption_mode;
@@ -506,7 +647,8 @@ int fscrypt_get_encryption_info(struct inode *inode)
 	if (!raw_key)
 		goto out;
 
-	res = find_and_derive_key(inode, crypt_info, &ctx, raw_key, mode->keysize);
+	res = find_and_derive_key(inode, crypt_info, &ctx, raw_key, mode->keysize,
+				  &master_key);
 	if (res)
 		goto out;
 
@@ -561,9 +703,27 @@ int fscrypt_get_encryption_info(struct inode *inode)
 			goto out;
 		}
 	}
-	if (cmpxchg(&inode->i_crypt_info, NULL, crypt_info) == NULL)
+	if (cmpxchg(&inode->i_crypt_info, NULL, crypt_info) == NULL) {
+		if (master_key) {
+			struct fscrypt_master_key *mk =
+				master_key->payload.data[0];
+
+			refcount_inc(&mk->mk_refcount);
+			crypt_info->ci_mk = key_get(master_key);
+			spin_lock(&mk->mk_decrypted_inodes_lock);
+			list_add(&crypt_info->ci_mk_link,
+				 &mk->mk_decrypted_inodes);
+			spin_unlock(&mk->mk_decrypted_inodes_lock);
+		}
 		crypt_info = NULL;
+	}
 out:
+	if (master_key) {
+		struct fscrypt_master_key *mk = master_key->payload.data[0];
+
+		up_read(&mk->mk_secret_sem);
+		key_put(master_key);
+	}
 	if (res == -ENOKEY)
 		res = 0;
 	put_crypt_info(crypt_info);
@@ -571,6 +731,31 @@ out:
 	return res;
 }
 EXPORT_SYMBOL(fscrypt_get_encryption_info);
+
+/*
+ * Check whether the inode's master key was removed from the filesystem-level
+ * keyring, so that the VFS evicts the inode as soon as it is unused.
+ */
+int fscrypt_drop_inode(struct inode *inode)
+{
+	const struct fscrypt_info *ci = READ_ONCE(inode->i_crypt_info);
+	const struct fscrypt_master_key *mk;
+
+	/*
+	 * Without a master key link the key came from a process-subscribed
+	 * keyring, so we can't tell whether it has been removed.
+	 */
+	if (!ci || !ci->ci_mk)
+		return 0;
+	mk = ci->ci_mk->payload.data[0];
+
+	/* Don't lose writes of inodes dirtied after the key was removed */
+	if (inode->i_state & I_DIRTY_ALL)
+		return 0;
+
+	return !is_master_key_secret_present(&mk->mk_secret);
+}
+EXPORT_SYMBOL_GPL(fscrypt_drop_inode);
 
 void fscrypt_put_encryption_info(struct inode *inode)
 {
@@ -721,7 +906,7 @@ static struct fscrypt_info *hwaa_get_fscrypt_info(struct fscrypt_context *ctx,
 	struct fscrypt_info *ci;
 	int err;
 
-	ci = kmem_cache_alloc(fscrypt_info_cachep, GFP_NOFS);
+	ci = kmem_cache_zalloc(fscrypt_info_cachep, GFP_NOFS);
 	if (!ci)
 		return ERR_PTR(-ENOMEM);
 	ci->ci_flags = ctx->flags;
