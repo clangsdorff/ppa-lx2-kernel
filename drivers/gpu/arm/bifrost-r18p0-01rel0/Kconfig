@@ -23,12 +23,22 @@
 menuconfig MALI_MIDGARD
 	tristate "Mali Midgard series support"
 	select GPU_TRACEPOINTS if ANDROID
+	select TRACE_GPU_MEM if TRACEPOINTS
 	default n
 	help
 	  Enable this option to build support for a ARM Mali Midgard GPU.
 
 	  To compile this driver as a module, choose M here:
 	  this will generate a single module, called mali_kbase.
+
+config MALI_GPU_WORK_PERIOD
+	bool "Report the GPU active time per UID"
+	depends on MALI_MIDGARD && TRACEPOINTS
+	default y
+	help
+	  Emit the power/gpu_work_period tracepoint, which tells for every
+	  application UID how long the GPU ran its work. Android gpuservice
+	  uses it for the GPU work statistics.
 
 config MALI_GATOR_SUPPORT
 	bool "Enable Streamline tracing support"

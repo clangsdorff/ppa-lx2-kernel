@@ -108,6 +108,15 @@ static struct kbase_jd_atom *kbase_gpu_dequeue_atom(struct kbase_device *kbdev,
 
 	katom->gpu_rb_state = KBASE_ATOM_GPU_RB_NOT_IN_SLOT_RB;
 
+	/* The atom queued behind the head starts executing when it leaves */
+	if (!SLOT_RB_EMPTY(rb)) {
+		struct kbase_jd_atom *next =
+			rb->entries[rb->read_idx & SLOT_RB_MASK].katom;
+
+		if (next->gpu_rb_state == KBASE_ATOM_GPU_RB_SUBMITTED)
+			kbase_gpu_work_period_atom_start(kbdev, next);
+	}
+
 	return katom;
 }
 
@@ -301,6 +310,8 @@ static void kbase_gpu_release_atom(struct kbase_device *kbdev,
 	struct kbase_context *kctx = katom->kctx;
 
 	lockdep_assert_held(&kbdev->hwaccess_lock);
+
+	kbase_gpu_work_period_atom_stop(kbdev, katom);
 
 	switch (katom->gpu_rb_state) {
 	case KBASE_ATOM_GPU_RB_NOT_IN_SLOT_RB:
@@ -1031,6 +1042,12 @@ void kbase_backend_slot_update(struct kbase_device *kbdev)
 				 * metrics. */
 				kbase_pm_metrics_update(kbdev,
 						&katom[idx]->start_timestamp);
+
+				/* Only the head executes, the atom behind it
+				 * waits in the next register. */
+				if (idx == 0)
+					kbase_gpu_work_period_atom_start(kbdev,
+							katom[idx]);
 
 			/* ***FALLTHROUGH: TRANSITION TO HIGHER STATE*** */
 

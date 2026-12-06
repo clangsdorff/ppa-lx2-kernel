@@ -779,6 +779,7 @@ void kbase_mem_evictable_mark_reclaim(struct kbase_mem_phy_alloc *alloc)
 	new_page_count = atomic_sub_return(alloc->nents,
 		&kctx->used_pages);
 	atomic_sub(alloc->nents, &kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_dec(kctx->kbdev, kctx, alloc->nents);
 
 	KBASE_TLSTREAM_AUX_PAGESALLOC(
 			kbdev,
@@ -800,6 +801,7 @@ void kbase_mem_evictable_unmark_reclaim(struct kbase_mem_phy_alloc *alloc)
 	new_page_count = atomic_add_return(alloc->nents,
 		&kctx->used_pages);
 	atomic_add(alloc->nents, &kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_inc(kctx->kbdev, kctx, alloc->nents);
 
 	/* Increase mm counters so that the allocation is accounted for
 	 * against the process and thus is visible to the OOM killer,
@@ -1140,6 +1142,9 @@ static void kbase_mem_umm_unmap_attachment(struct kbase_context *kctx,
 {
 	struct tagged_addr *pa = alloc->pages;
 
+	kbase_gpu_mem_dma_buf_del(&alloc->imported.umm.kprcs,
+			alloc->imported.umm.dma_buf);
+
 	dma_buf_unmap_attachment(alloc->imported.umm.dma_attachment,
 				 alloc->imported.umm.sgt, DMA_BIDIRECTIONAL);
 	alloc->imported.umm.sgt = NULL;
@@ -1211,6 +1216,8 @@ static int kbase_mem_umm_map_attachment(struct kbase_context *kctx,
 
 	/* Update nents as we now have pages to map */
 	alloc->nents = count;
+	alloc->imported.umm.kprcs = kbase_gpu_mem_dma_buf_add(kctx,
+			alloc->imported.umm.dma_buf, count);
 
 	return 0;
 

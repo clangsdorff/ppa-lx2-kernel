@@ -1086,6 +1086,7 @@ static phys_addr_t kbase_mmu_alloc_pgd(struct kbase_device *kbdev,
 	}
 
 	atomic_add(1, &kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_inc(kbdev, mmut->kctx, 1);
 
 	for (i = 0; i < KBASE_MMU_PAGE_ENTRIES; i++)
 		kbdev->mmu_mode->entry_invalidate(&page[i]);
@@ -1408,6 +1409,7 @@ static inline void cleanup_empty_pte(struct kbase_device *kbdev,
 		atomic_sub(1, &mmut->kctx->used_pages);
 	}
 	atomic_sub(1, &kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_dec(kbdev, mmut->kctx, 1);
 }
 
 int kbase_mmu_insert_pages_no_flush(struct kbase_device *kbdev,
@@ -2101,6 +2103,7 @@ static void mmu_teardown_level(struct kbase_device *kbdev,
 		p, true);
 
 	atomic_sub(1, &kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_dec(kbdev, mmut->kctx, 1);
 
 	/* If MMU tables belong to a context then pages will have been accounted
 	 * against it, so we must decrement the usage counts here.

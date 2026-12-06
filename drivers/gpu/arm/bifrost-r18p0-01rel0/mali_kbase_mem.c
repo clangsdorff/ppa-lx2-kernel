@@ -947,6 +947,7 @@ int kbase_mem_init(struct kbase_device *kbdev)
 
 	/* Initialize memory usage */
 	atomic_set(&memdev->used_pages, 0);
+	kbase_gpu_mem_init(kbdev);
 
 	kbdev->mgm_dev = &kbase_native_mgm_dev;
 
@@ -1009,6 +1010,7 @@ void kbase_mem_term(struct kbase_device *kbdev)
 	if (pages != 0)
 		dev_warn(kbdev->dev, "%s: %d pages in use!\n", __func__, pages);
 
+	kbase_gpu_mem_term(kbdev);
 	kbase_mem_pool_group_term(&kbdev->mem_pools);
 }
 
@@ -1891,6 +1893,7 @@ int kbase_alloc_phy_pages_helper(struct kbase_mem_phy_alloc *alloc,
 		nr_pages_requested, &kctx->used_pages);
 	atomic_add(nr_pages_requested,
 		&kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_inc(kctx->kbdev, kctx, nr_pages_requested);
 
 	/* Increase mm counters before we allocate pages so that this
 	 * allocation is visible to the OOM killer */
@@ -2033,6 +2036,7 @@ alloc_failed:
 		atomic_add(nr_pages_to_free, &kctx->used_pages);
 		atomic_add(nr_pages_to_free,
 			&kctx->kbdev->memdev.used_pages);
+		kbase_gpu_mem_pages_inc(kctx->kbdev, kctx, nr_pages_to_free);
 
 		kbase_free_phy_pages_helper(alloc, nr_pages_to_free, group_id);
 	}
@@ -2041,6 +2045,7 @@ alloc_failed:
 	atomic_sub(nr_pages_requested, &kctx->used_pages);
 	atomic_sub(nr_pages_requested,
 		&kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_dec(kctx->kbdev, kctx, nr_pages_requested);
 
 invalid_request:
 	return -ENOMEM;
@@ -2085,6 +2090,7 @@ struct tagged_addr *kbase_alloc_phy_pages_helper_locked(
 		nr_pages_requested, &kctx->used_pages);
 	atomic_add(nr_pages_requested,
 		&kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_inc(kctx->kbdev, kctx, nr_pages_requested);
 
 	/* Increase mm counters before we allocate pages so that this
 	 * allocation is visible to the OOM killer
@@ -2238,6 +2244,7 @@ alloc_failed:
 	kbase_process_page_usage_dec(kctx, nr_pages_requested);
 	atomic_sub(nr_pages_requested, &kctx->used_pages);
 	atomic_sub(nr_pages_requested, &kctx->kbdev->memdev.used_pages);
+	kbase_gpu_mem_pages_dec(kctx->kbdev, kctx, nr_pages_requested);
 
 invalid_request:
 	return NULL;
@@ -2358,6 +2365,7 @@ int kbase_free_phy_pages_helper(
 			&kctx->used_pages);
 		atomic_sub(freed,
 			&kctx->kbdev->memdev.used_pages);
+		kbase_gpu_mem_pages_dec(kctx->kbdev, kctx, freed);
 
 		KBASE_TLSTREAM_AUX_PAGESALLOC(
 			kbdev,
@@ -2518,6 +2526,7 @@ void kbase_free_phy_pages_helper_locked(struct kbase_mem_phy_alloc *alloc,
 			&kctx->used_pages);
 		atomic_sub(freed,
 			&kctx->kbdev->memdev.used_pages);
+		kbase_gpu_mem_pages_dec(kctx->kbdev, kctx, freed);
 
 		KBASE_TLSTREAM_AUX_PAGESALLOC(
 				kbdev,
@@ -2589,6 +2598,8 @@ void kbase_mem_kref_free(struct kref *kref)
 			WARN_ONCE(alloc->imported.umm.current_mapping_usage_count != 1,
 					"WARNING: expected excatly 1 mapping, got %d",
 					alloc->imported.umm.current_mapping_usage_count);
+			kbase_gpu_mem_dma_buf_del(&alloc->imported.umm.kprcs,
+					alloc->imported.umm.dma_buf);
 			dma_buf_unmap_attachment(
 					alloc->imported.umm.dma_attachment,
 					alloc->imported.umm.sgt,

@@ -39,6 +39,8 @@
 #include <mali_kbase_hw.h>
 #include "mali_kbase_pm.h"
 #include "mali_kbase_defs.h"
+#include "mali_kbase_trace_gpu_mem.h"
+#include "mali_kbase_gpu_work_period.h"
 /* Required for kbase_mem_evictable_unmake */
 #include "mali_kbase_mem_linux.h"
 
@@ -147,6 +149,7 @@ struct kbase_mem_phy_alloc {
 			struct dma_buf_attachment *dma_attachment;
 			unsigned int current_mapping_usage_count;
 			struct sg_table *sgt;
+			struct kbase_process *kprcs;
 		} umm;
 #endif /* defined(CONFIG_DMA_SHARED_BUFFER) */
 		struct {

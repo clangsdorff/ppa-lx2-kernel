@@ -154,6 +154,7 @@ int kbase_device_init(struct kbase_device * const kbdev)
 
 	spin_lock_init(&kbdev->mmu_mask_change);
 	mutex_init(&kbdev->mmu_hw_mutex);
+	kbase_gpu_work_period_init(kbdev);
 #ifdef CONFIG_ARM64
 	kbdev->cci_snoop_enabled = false;
 	np = kbdev->dev->of_node;
@@ -270,6 +271,8 @@ void kbase_device_term(struct kbase_device *kbdev)
 	kbasep_trace_term(kbdev);
 
 	kbase_device_all_as_term(kbdev);
+
+	kbase_gpu_work_period_term(kbdev);
 }
 
 void kbase_device_free(struct kbase_device *kbdev)

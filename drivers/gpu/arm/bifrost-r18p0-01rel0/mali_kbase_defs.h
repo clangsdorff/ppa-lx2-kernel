@@ -519,6 +519,8 @@ struct kbase_ext_res {
  * @work:                  work item for the bottom half processing of the atom,
  *                         by JD or JS, after it got executed on GPU or the input
  *                         fence got signaled
+ * @gpu_work_running:      The atom is counted as executing in the GPU work
+ *                         period accounting.
  * @start_timestamp:       time at which the atom was submitted to the GPU, by
  *                         updating the JS_HEAD_NEXTn register.
  * @udata:                 copy of the user data sent for the atom in base_jd_submit.
@@ -618,6 +620,7 @@ struct kbase_ext_res {
 struct kbase_jd_atom {
 	struct work_struct work;
 	ktime_t start_timestamp;
+	bool gpu_work_running;
 
 	struct base_jd_udata udata;
 	struct kbase_context *kctx;
@@ -980,10 +983,89 @@ static inline int kbase_as_has_page_fault(struct kbase_as *as)
 	return as->fault_type == KBASE_MMU_FAULT_TYPE_PAGE;
 }
 
+struct dma_buf;
+
+/**
+ * struct kbase_dma_buf_node - A dma-buf imported into the GPU
+ * @node:    Link in the rb-tree keyed by @dma_buf.
+ * @dma_buf: The imported dma-buf.
+ * @pages:   Number of pages accounted for this dma-buf.
+ * @count:   Number of active GPU mappings of @dma_buf in the tree's scope.
+ */
+struct kbase_dma_buf_node {
+	struct rb_node node;
+	struct dma_buf *dma_buf;
+	size_t pages;
+	unsigned int count;
+};
+
+/**
+ * struct kbase_process - GPU memory accounting of one process
+ * @kbdev:          The GPU device.
+ * @tgid:           Thread group ID of the process.
+ * @total_gpu_pages: Pages in use on the GPU by all contexts of the process,
+ *                  imported dma-bufs counted once.
+ * @refs:           Contexts and imported dma-bufs holding the object, the
+ *                  last one frees it. A dma-buf can outlive its context.
+ * @kctx_count:     Number of contexts of the process.
+ * @dead:           The last context is gone, the process is not reported
+ *                  any more.
+ * @node:           Link in the device's process rb-tree.
+ * @dma_buf_root:   dma-bufs imported by the contexts of the process.
+ */
+struct kbase_process {
+	struct kbase_device *kbdev;
+	pid_t tgid;
+	size_t total_gpu_pages;
+	unsigned int refs;
+	unsigned int kctx_count;
+	bool dead;
+	struct rb_node node;
+	struct rb_root dma_buf_root;
+};
+
+/**
+ * struct kbase_gpu_work_uid - GPU activity of one application UID
+ * @link:          Link in the device's UID list.
+ * @uid:           The UID.
+ * @refs:          Number of contexts of the UID.
+ * @nr_running:    Atoms of the UID executing on the GPU.
+ * @period_start:  Start of the open period in CLOCK_MONOTONIC_RAW ns, 0 if
+ *                 there is none.
+ * @active_ns:     Active time of the open period until @active_since.
+ * @active_since:  Start of the current stretch with @nr_running above 0.
+ */
+struct kbase_gpu_work_uid {
+	struct list_head link;
+	u32 uid;
+	unsigned int refs;
+	unsigned int nr_running;
+	u64 period_start;
+	u64 active_ns;
+	u64 active_since;
+};
+
+/**
+ * struct kbase_gpu_work - GPU activity accounting of the device
+ * @lock:  Protects the UID list and the UIDs.
+ * @uids:  List of struct kbase_gpu_work_uid.
+ * @work:  Closes the periods which ended while the GPU saw no event.
+ */
+struct kbase_gpu_work {
+	spinlock_t lock;
+	struct list_head uids;
+	struct delayed_work work;
+};
+
 struct kbasep_mem_device {
 	atomic_t used_pages;   /* Tracks usage of OS shared memory. Updated
 				   when OS memory is allocated/freed. */
 
+	/* Protects the fields below */
+	spinlock_t gpu_mem_lock;
+	size_t total_gpu_pages;
+	struct rb_root process_root;
+	struct rb_root dma_buf_root;
 };
 
 #define KBASE_TRACE_CODE(X) KBASE_TRACE_CODE_ ## X
@@ -1601,6 +1683,7 @@ struct kbase_device {
 	struct kbasep_js_device_data js_data;
 	struct kbase_mem_pool_group mem_pools;
 	struct kbasep_mem_device memdev;
+	struct kbase_gpu_work gpu_work;
 	struct kbase_mmu_mode const *mmu_mode;
 
 	struct memory_group_manager_device *mgm_dev;
@@ -2135,6 +2218,10 @@ struct kbase_sub_alloc {
  *                        which actually created the context. This is usually,
  *                        but not necessarily, the same as the thread which
  *                        opened the device file /dev/malixx instance.
+ * @uid:                  UID of the thread which created the context.
+ * @kprcs:                Per-process GPU memory accounting shared by the
+ *                        contexts of @tgid.
+ * @work_uid:             GPU activity accounting shared by the contexts of @uid.
  * @jctx:                 object encapsulating all the Job dispatcher related state,
  *                        including the array of atoms.
  * @used_pages:           Keeps a track of the number of 4KB physical pages in use
@@ -2327,6 +2414,9 @@ struct kbase_context {
 	wait_queue_head_t event_queue;
 	pid_t tgid;
 	pid_t pid;
+	u32 uid;
+	struct kbase_process *kprcs;
+	struct kbase_gpu_work_uid *work_uid;
 
 	struct kbase_jd_context jctx;
 	atomic_t used_pages;

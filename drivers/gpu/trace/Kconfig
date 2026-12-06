@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0
+
+config TRACE_GPU_MEM
+	bool "Enable gpu memory tracepoints"
+	depends on TRACEPOINTS
+	help
+	  Enable the gpu_mem/gpu_mem_total tracepoint, which GPU drivers use
+	  to report the total and per process GPU memory usage.

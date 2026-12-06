@@ -103,6 +103,7 @@ kbase_create_context(struct kbase_device *kbdev, bool is_compat,
 	kctx->slots_pullable = 0;
 	kctx->tgid = current->tgid;
 	kctx->pid = current->pid;
+	kctx->uid = from_kuid(&init_user_ns, current_uid());
 
 	err = kbase_mem_pool_group_init(&kctx->mem_pools, kbdev,
 		&kbdev->mem_pool_defaults, &kbdev->mem_pools);
@@ -140,10 +141,18 @@ kbase_create_context(struct kbase_device *kbdev, bool is_compat,
 	if (err)
 		goto free_event;
 
+	err = kbase_gpu_mem_ctx_init(kctx);
+	if (err)
+		goto term_dma_fence;
+
+	err = kbase_gpu_work_period_ctx_init(kctx);
+	if (err)
+		goto term_gpu_mem;
+
 	err = kbase_mmu_init(kbdev, &kctx->mmu, kctx,
 		base_context_mmu_group_id_get(flags));
 	if (err)
-		goto term_dma_fence;
+		goto term_gpu_work;
 
 	p = kbase_mem_alloc_page(
 		&kctx->mem_pools.small[BASE_MEM_GROUP_DEFAULT]);
@@ -222,6 +231,10 @@ no_region_tracker:
 		&kctx->mem_pools.small[BASE_MEM_GROUP_DEFAULT], p, false);
 no_sink_page:
 	kbase_mmu_term(kbdev, &kctx->mmu);
+term_gpu_work:
+	kbase_gpu_work_period_ctx_term(kctx);
+term_gpu_mem:
+	kbase_gpu_mem_ctx_term(kctx);
 term_dma_fence:
 	kbase_dma_fence_term(kctx);
 free_event:
@@ -364,6 +377,9 @@ void kbase_destroy_context(struct kbase_context *kctx)
 	pages = atomic_read(&kctx->used_pages);
 	if (pages != 0)
 		dev_warn(kbdev->dev, "%s: %d pages in use!\n", __func__, pages);
+
+	kbase_gpu_mem_ctx_term(kctx);
+	kbase_gpu_work_period_ctx_term(kctx);
 
 	kbase_mem_evictable_deinit(kctx);
 
