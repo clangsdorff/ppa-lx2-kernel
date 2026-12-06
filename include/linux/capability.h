@@ -249,9 +249,8 @@ extern bool ptracer_capable(struct task_struct *tsk, struct user_namespace *ns);
 extern struct user_namespace init_user_ns;
 
 /*
- * CAP_PERF_EVENT is huawei's take on CAP_PERFMON (38). selinux knows it as
- * cap2 perf_event while platform policy grants perfmon, so check
- * CAP_SYS_ADMIN quietly first to keep the bpf loaders from logging denials.
+ * CAP_PERF_EVENT is huawei's take on CAP_PERFMON (38). check CAP_SYS_ADMIN
+ * quietly first to keep the bpf loaders from logging denials.
  */
 static inline bool perfmon_capable(void)
 {
