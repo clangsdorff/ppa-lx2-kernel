@@ -26,9 +26,10 @@
 	    "audit_control", "setfcap"
 
 #define COMMON_CAP2_PERMS  "mac_override", "mac_admin", "syslog", \
-		"wake_alarm", "block_suspend", "audit_read", "perf_event"
+		"wake_alarm", "block_suspend", "audit_read", "perf_event", \
+		"bpf", "checkpoint_restore"
 
-#if CAP_LAST_CAP > CAP_PERF_EVENT
+#if CAP_LAST_CAP > CAP_CHECKPOINT_RESTORE
 #error New capability defined, please update COMMON_CAP2_PERMS.
 #endif
 
