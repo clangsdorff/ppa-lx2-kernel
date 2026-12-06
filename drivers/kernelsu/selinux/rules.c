@@ -25,11 +25,26 @@ static void reset_avc_cache(u32 seqno)
 	selinux_xfrm_notify_policyload();
 }
 
+static void reset_avc_cache_silent(u32 seqno)
+{
+#if ((!defined(KSU_COMPAT_USE_SELINUX_STATE)) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
+	avc_ss_reset(seqno);
+#else
+	struct selinux_avc *avc = selinux_state.avc;
+	avc_ss_reset(avc, seqno);
+#endif
+	selinux_xfrm_notify_policyload();
+}
+
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
 
 #if defined(KSU_COMPAT_USE_SELINUX_STATE)
 static struct policydb *get_policydb(void) { return &selinux_state.ss->policydb; }
 static rwlock_t *get_policy_rwlock(void) { return &selinux_state.ss->policy_rwlock; }
+static u32 get_latest_granting(void)
+{
+	return selinux_state.ss->latest_granting;
+}
 static u32 get_latest_granting_inc(void)
 {
 	selinux_state.ss->latest_granting++;
@@ -41,6 +56,13 @@ static rwlock_t *get_policy_rwlock(void)
 {
 	extern rwlock_t policy_rwlock __weak;
 	return &policy_rwlock;
+}
+static u32 get_latest_granting(void)
+{
+	extern u32 latest_granting __weak;
+	if (!&latest_granting)
+		return 0;
+	return latest_granting;
 }
 static u32 get_latest_granting_inc(void)
 {
@@ -66,6 +88,22 @@ static noinline rwlock_t *ksym_get_policy_rwlock(void)
 	return lock;
 }
 #define get_policy_rwlock ksym_get_policy_rwlock
+
+static noinline u32 ksym_get_latest_granting(void)
+{
+	static bool initialized = false;
+	static u32 *granting = nullptr;
+	if (!initialized) {
+		granting = (u32 *)kallsyms_lookup_name("latest_granting");
+		initialized = true;
+	}
+
+	if (!granting)
+		return 0;
+
+	return *granting;
+}
+#define get_latest_granting ksym_get_latest_granting
 
 static noinline u32 ksym_get_latest_granting_inc(void)
 {
@@ -200,12 +238,12 @@ void apply_kernelsu_rules()
 
 	apply_kernelsu_rules_fn((void *)db);
 
-	pol->latest_granting = old_pol->latest_granting + 1;
+	pol->latest_granting = old_pol->latest_granting;
 	rcu_assign_pointer(selinux_state.policy, pol);
 	synchronize_rcu();
 	ksu_destroy_sepolicy(old_pol);
 
-	reset_avc_cache(pol->latest_granting);
+	reset_avc_cache_silent(pol->latest_granting);
 out_unlock:
 	mutex_unlock(&selinux_state.policy_mutex);
 #else
@@ -240,7 +278,7 @@ do_stop_machine:
 
 out_flush:
 	smp_mb();
-	reset_avc_cache(get_latest_granting_inc());
+	reset_avc_cache_silent(get_latest_granting());
 #endif
 }
 
