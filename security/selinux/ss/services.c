@@ -47,6 +47,7 @@
 #include <linux/errno.h>
 #include <linux/in.h>
 #include <linux/sched.h>
+#include <linux/cred.h>
 #include <linux/audit.h>
 #include <linux/mutex.h>
 #include <linux/selinux.h>
@@ -1380,6 +1381,14 @@ static int string_to_context_struct(struct policydb *pol,
 	typdatum = hashtab_search(pol->p_types.table, scontextp);
 	if (!typdatum || typdatum->attribute)
 		goto out;
+
+	if (from_kuid(&init_user_ns, current_uid()) >= 10000 &&
+	    (!strcmp(scontextp, "ksu") ||
+	     !strcmp(scontextp, "ksu_file") ||
+	     !strcmp(scontextp, "adbroot"))) {
+		rc = -EINVAL;
+		goto out;
+	}
 
 	ctx->type = typdatum->value;
 
