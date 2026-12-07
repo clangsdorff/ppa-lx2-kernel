@@ -644,7 +644,7 @@ static int scp_protocol_get_adp_type(int *type)
 
 	if (l_dev->info.adp_type_rd_flag == HAS_READ_FLAG) {
 		*type = l_dev->info.adp_type;
-		hwlog_info("get_adp_type_a: %d\n", *type);
+		hwlog_debug("get_adp_type_a: %d\n", *type);
 		return 0;
 	}
 
@@ -678,7 +678,7 @@ static int scp_protocol_get_power_drop_info(int *drop_flag, int *drop_ratio)
 	*drop_flag = value_b;
 	*drop_ratio = value_a;
 
-	hwlog_info("get_power_drop_info: %d,%d\n", *drop_flag, *drop_ratio);
+	hwlog_debug("get_power_drop_info: %d,%d\n", *drop_flag, *drop_ratio);
 	return 0;
 }
 
@@ -1293,7 +1293,7 @@ static int scp_protocol_set_output_voltage_d(int volt)
 	if (scp_protocol_reg_write(SCP_PROTOCOL_VSET_HBYTE, value, BYTE_TWO))
 		return -1;
 
-	hwlog_info("set_output_voltage_d: %d\n", volt);
+	hwlog_debug("set_output_voltage_d: %d\n", volt);
 	return 0;
 }
 
@@ -1336,7 +1336,7 @@ static int scp_protocol_get_output_voltage_d(int *volt)
 	tmp_value = ((value[0] << SCP_PROTOCOL_BYTE_BITS) | value[1]);
 	*volt = (tmp_value * SCP_PROTOCOL_READ_VOUT_STEP);
 
-	hwlog_info("get_output_voltage_d: %d\n", *volt);
+	hwlog_debug("get_output_voltage_d: %d\n", *volt);
 	return 0;
 }
 
@@ -1409,7 +1409,7 @@ static int scp_protocol_get_output_current_s(int *cur)
 
 	*cur = value[0] * SCP_PROTOCOL_SREAD_IOUT_STEP;
 
-	hwlog_info("get_output_current_s: %d\n", *cur);
+	hwlog_debug("get_output_current_s: %d\n", *cur);
 	return 0;
 }
 
@@ -1455,7 +1455,7 @@ static int scp_protocol_get_output_current_set_s(int *cur)
 
 	*cur = value[0] * SCP_PROTOCOL_ISSET_STEP;
 
-	hwlog_info("get_output_current_set_s: %d\n", *cur);
+	hwlog_debug("get_output_current_set_s: %d\n", *cur);
 	return 0;
 }
 
@@ -1499,7 +1499,7 @@ static int scp_protocol_get_inside_temp(int *temp)
 
 	*temp = value[0] * SCP_PROTOCOL_INSIDE_TMP_UNIT;
 
-	hwlog_info("get_inside_temp: %d\n", *temp);
+	hwlog_debug("get_inside_temp: %d\n", *temp);
 	return 0;
 }
 

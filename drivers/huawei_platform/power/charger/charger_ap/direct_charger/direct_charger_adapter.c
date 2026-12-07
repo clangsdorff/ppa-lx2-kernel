@@ -317,7 +317,7 @@ int direct_charge_set_adapter_voltage(int value)
 	if (direct_charge_get_stop_charging_flag())
 		return -1;
 
-	hwlog_info("set adapter_volt=%d,max_volt=%d\n",
+	hwlog_debug("set adapter_volt=%d,max_volt=%d\n",
 		l_value, l_di->max_adapter_vset);
 
 	if (l_value > l_di->max_adapter_vset) {

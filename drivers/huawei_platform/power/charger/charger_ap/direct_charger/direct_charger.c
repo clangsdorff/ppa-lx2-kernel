@@ -478,6 +478,7 @@ static int direct_charge_battery_temp_handler(int value)
 static int direct_charge_resist_handler(struct direct_charge_device *di,
 	int value)
 {
+	static int last_illegal = -1;
 	int i;
 	struct direct_charge_device *l_di = di;
 
@@ -504,8 +505,11 @@ static int direct_charge_resist_handler(struct direct_charge_device *di,
 		}
 	}
 
-	hwlog_err("current resist is illegal, cable=%d, resist=%d\n",
-		l_di->cc_cable_detect_ok, value);
+	if (value != last_illegal) {
+		last_illegal = value;
+		hwlog_err("current resist is illegal, cable=%d, resist=%d\n",
+			l_di->cc_cable_detect_ok, value);
+	}
 	return 0;
 }
 
@@ -708,7 +712,7 @@ static int direct_charge_get_bat_current(int *value)
 		return -1;
 	}
 
-	hwlog_info("cali_b: bat_cur=%d\n", *value);
+	hwlog_debug("cali_b: bat_cur=%d\n", *value);
 	if (c_offset_a != 0) {
 		temp = (*value * (s64)c_offset_a) + c_offset_b;
 		*value = (int)div_s64(temp, 1000000); /* base 1000000 */
@@ -2134,7 +2138,7 @@ void direct_charge_select_charging_param(void)
 					cur_th_high;
 		}
 
-		hwlog_info("cc_cable=%d, cur_th_high=%d\n",
+		hwlog_debug("cc_cable=%d, cur_th_high=%d\n",
 			l_di->cc_cable_detect_ok, cur_th_high);
 	}
 
@@ -2405,6 +2409,8 @@ static void direct_charge_regulation(void)
 	int ratio;
 	int delta_err;
 	char tmp_buf[ERR_NO_STRING_SIZE] = { 0 };
+	static unsigned long last_log;
+	static int last_stage = -1;
 	struct direct_charge_device *l_di = direct_charge_get_di();
 
 	if (!l_di)
@@ -2426,14 +2432,19 @@ static void direct_charge_regulation(void)
 	ibat_th_high = l_di->cur_ibat_th_high;
 	ibat_th_low = l_di->cur_ibat_th_low;
 
-	hwlog_info("cur_stage[%d]: vbat=%d vbat_th=%d\t"
-		"ibat=%d ibat_th_high=%d ibat_th_low=%d\t"
-		"vadp=%d iadp=%d iadp_set=%d\t"
-		"ls_vbus=%d ls_ibus=%d tadp=%d tls=%d\n",
-		l_di->cur_stage, vbat, vbat_th,
-		ibat, ibat_th_high, ibat_th_low,
-		l_di->vadapt, iadp, iadp_set,
-		l_di->ls_vbus, l_di->ls_ibus, l_di->tadapt, l_di->tls);
+	if (l_di->cur_stage != last_stage ||
+		time_after(jiffies, last_log + 10 * HZ)) {
+		last_stage = l_di->cur_stage;
+		last_log = jiffies;
+		hwlog_info("cur_stage[%d]: vbat=%d vbat_th=%d\t"
+			"ibat=%d ibat_th_high=%d ibat_th_low=%d\t"
+			"vadp=%d iadp=%d iadp_set=%d\t"
+			"ls_vbus=%d ls_ibus=%d tadp=%d tls=%d\n",
+			l_di->cur_stage, vbat, vbat_th,
+			ibat, ibat_th_high, ibat_th_low,
+			l_di->vadapt, iadp, iadp_set,
+			l_di->ls_vbus, l_di->ls_ibus, l_di->tadapt, l_di->tls);
+	}
 
 	/* record rt adapter test result when test succ */
 	if (power_cmdline_is_factory_mode()) {
