@@ -235,7 +235,7 @@ exception_bcpu_dump_msg sdio_read_all[BFGX_PUB_REG_NUM + BFGX_SHARE_RAM_NUM + BF
     { IR_SUB_FILE_NAME,               BFGX_IR_SUB_ADDR,               ALIGN_2_BYTE, BFGX_IR_SUB_LEN },
 };
 
-uint8 plat_beatTimer_timeOut_reset_cfg = 0;
+uint8 plat_beatTimer_timeOut_reset_cfg = PLAT_EXCEPTION_ENABLE;
 uint8 gst_excp_test_cfg[EXCP_TEST_CFG_BOTT] = { DFR_TEST_DISABLE, DFR_TEST_DISABLE, DFR_TEST_DISABLE };
 #ifdef HI110X_HAL_MEMDUMP_ENABLE
 memdump_info_t bcpu_memdump_cfg;
@@ -2955,7 +2955,7 @@ int32 plat_exception_reset_init(void)
     p_exception_data->thread_type = BFGX_THREAD_BOTTOM;
     p_exception_data->excetion_type = EXCEPTION_TYPE_BOTTOM;
 
-    p_exception_data->exception_reset_enable = PLAT_EXCEPTION_DISABLE;
+    p_exception_data->exception_reset_enable = PLAT_EXCEPTION_ENABLE;
     p_exception_data->subsystem_rst_en = DFR_TEST_ENABLE;
 
     p_exception_data->ps_plat_d = NULL;
