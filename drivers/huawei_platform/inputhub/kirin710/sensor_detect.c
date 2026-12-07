@@ -825,9 +825,6 @@ static void read_acc_data_from_dts(struct device_node *dn)
 	}
 
 	read_sensorlist_info(dn, ACC);
-	/* no fifo size in the stock dt, the hal then never batches; 10 samples per report verified on ppa-lx2 */
-	if (sensorlist_info[ACC].fifoMaxEventCount == (uint32_t)-1)
-		sensorlist_info[ACC].fifoMaxEventCount = 10;
 }
 
 static void read_mag_data_from_dts(struct device_node *dn)
