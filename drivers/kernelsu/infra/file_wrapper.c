@@ -441,7 +441,44 @@ static const struct dentry_operations ksu_file_wrapper_d_ops = {
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
 #define ksu_anon_inode_create_getfile_compat anon_inode_getfile_secure
 #else
-#define ksu_anon_inode_create_getfile_compat(a, b, c, d, e) anon_inode_getfile(a, b, c, d)
+static struct vfsmount *ksu_anon_inode_mnt __read_mostly;
+
+// anon_inode_getfile() hands out one inode shared by every epoll, signalfd and
+// eventfd on the system, the wrapper rewrites i_mode, sid and i_fop so it needs its own.
+static struct file *ksu_anon_inode_create_getfile_compat(const char *name, const struct file_operations *fops,
+							 void *priv, int flags, const struct inode *context_inode)
+{
+	struct inode *inode;
+	struct file *file;
+
+	if (unlikely(!ksu_anon_inode_mnt))
+		return ERR_PTR(-ENODEV);
+
+	if (fops->owner && !try_module_get(fops->owner))
+		return ERR_PTR(-ENOENT);
+
+	inode = alloc_anon_inode(ksu_anon_inode_mnt->mnt_sb);
+	if (IS_ERR(inode)) {
+		file = ERR_CAST(inode);
+		goto err_module;
+	}
+
+	// this tree's alloc_file_pseudo() takes an fmode, not open flags
+	file = alloc_file_pseudo(inode, ksu_anon_inode_mnt, name, OPEN_FMODE(flags), fops);
+	if (IS_ERR(file))
+		goto err_iput;
+
+	file->f_flags = flags & (O_ACCMODE | O_NONBLOCK);
+	file->private_data = priv;
+
+	return file;
+
+err_iput:
+	iput(inode);
+err_module:
+	module_put(fops->owner);
+	return file;
+}
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0) && defined(MODULE)
@@ -576,4 +613,15 @@ done:
 void __init ksu_file_wrapper_init(void)
 {
 	test_selinux_blob_size();
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 16, 0)
+	static const struct file_operations tmp = { .owner = THIS_MODULE };
+	struct file *dummy = anon_inode_getfile("dummy", &tmp, NULL, 0);
+	if (IS_ERR(dummy)) {
+		pr_err("ksu_fdwrapper: no anon_inode mount: %ld\n", PTR_ERR(dummy));
+		return;
+	}
+	ksu_anon_inode_mnt = dummy->f_path.mnt;
+	fput(dummy);
+#endif
 }
