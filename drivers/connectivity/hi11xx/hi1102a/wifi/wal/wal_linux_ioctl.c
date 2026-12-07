@@ -1952,6 +1952,20 @@ wlan_p2p_mode_enum_uint8 wal_wireless_iftype_to_mac_p2p_mode(enum nl80211_iftype
     }
     return en_p2p_mode;
 }
+
+OAL_STATIC wlan_p2p_mode_enum_uint8 wal_netdev_to_mac_p2p_mode(oal_net_device_stru *pst_net_dev)
+{
+    wlan_p2p_mode_enum_uint8 en_p2p_mode;
+
+    if ((pst_net_dev == OAL_PTR_NULL) || (pst_net_dev->ieee80211_ptr == OAL_PTR_NULL)) {
+        return WLAN_P2P_BUTT;
+    }
+    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_net_dev->ieee80211_ptr->iftype);
+    if ((en_p2p_mode == WLAN_LEGACY_VAP_MODE) && (oal_strcmp("p2p0", pst_net_dev->name) == 0)) {
+        return WLAN_P2P_DEV_MODE;
+    }
+    return en_p2p_mode;
+}
 #endif
 
 oal_int32 wal_cfg_vap_h2d_event(oal_net_device_stru *pst_net_dev)
@@ -3739,7 +3753,6 @@ OAL_STATIC oal_int32 _wal_netdev_open(oal_net_device_stru *pst_net_dev, oal_int3
     oal_uint32 ul_err_code;
 #ifdef _PRE_WLAN_FEATURE_P2P
     wlan_p2p_mode_enum_uint8 en_p2p_mode;
-    oal_wireless_dev_stru *pst_wdev;
 #endif
 #if (defined(_PRE_PRODUCT_ID_HI110X_HOST) && (_PRE_OS_VERSION_WIN32 != _PRE_OS_VERSION))
     oal_int32 ul_check_hw_status = 0;
@@ -3839,8 +3852,7 @@ OAL_STATIC oal_int32 _wal_netdev_open(oal_net_device_stru *pst_net_dev, oal_int3
     WAL_WRITE_MSG_HDR_INIT(&st_write_msg, WLAN_CFGID_START_VAP, OAL_SIZEOF(mac_cfg_start_vap_param_stru));
     ((mac_cfg_start_vap_param_stru *)st_write_msg.auc_value)->pst_net_dev = pst_net_dev;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    pst_wdev = pst_net_dev->ieee80211_ptr;
-    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_wdev->iftype);
+    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_net_dev->ieee80211_ptr->iftype);
     if (en_p2p_mode == WLAN_P2P_BUTT) {
         OAM_ERROR_LOG0(0, OAM_SF_ANY, "{wal_netdev_open::wal_wireless_iftype_to_mac_p2p_mode return BUFF}\r\n");
 #ifdef _PRE_WLAN_1102A_CHR
@@ -4180,7 +4192,6 @@ OAL_STATIC oal_int32 _wal_netdev_stop(oal_net_device_stru *pst_net_dev)
     oal_int32 l_ret;
 #ifdef _PRE_WLAN_FEATURE_P2P
     wlan_p2p_mode_enum_uint8 en_p2p_mode;
-    oal_wireless_dev_stru *pst_wdev;
 #endif
 
     oal_netdev_priv_stru *pst_netdev_priv = OAL_PTR_NULL;
@@ -4219,8 +4230,7 @@ OAL_STATIC oal_int32 _wal_netdev_stop(oal_net_device_stru *pst_net_dev)
     WAL_WRITE_MSG_HDR_INIT(&st_write_msg, WLAN_CFGID_DOWN_VAP, OAL_SIZEOF(mac_cfg_down_vap_param_stru));
     ((mac_cfg_down_vap_param_stru *)st_write_msg.auc_value)->pst_net_dev = pst_net_dev;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    pst_wdev = pst_net_dev->ieee80211_ptr;
-    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_wdev->iftype);
+    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_net_dev->ieee80211_ptr->iftype);
     if (en_p2p_mode == WLAN_P2P_BUTT) {
         OAM_ERROR_LOG0(0, OAM_SF_ANY, "{wal_netdev_stop::wal_wireless_iftype_to_mac_p2p_mode return BUFF}\r\n");
         return -OAL_EINVAL;
@@ -7040,7 +7050,7 @@ oal_uint32 wal_hipriv_add_vap(oal_net_device_stru *pst_cfg_net_dev, oal_int8 *pc
     }
 #ifdef _PRE_WLAN_FEATURE_P2P
     if (en_p2p_mode == WLAN_P2P_DEV_MODE) {
-        pst_wdev->iftype = NL80211_IFTYPE_P2P_DEVICE;
+        pst_wdev->iftype = NL80211_IFTYPE_STATION;
     } else if (en_p2p_mode == WLAN_P2P_CL_MODE) {
         pst_wdev->iftype = NL80211_IFTYPE_P2P_CLIENT;
     } else if (en_p2p_mode == WLAN_P2P_GO_MODE) {
@@ -7218,7 +7228,6 @@ oal_uint32 wal_hipriv_del_vap(oal_net_device_stru *pst_net_dev, oal_int8 *pc_par
     wal_msg_stru *pst_rsp_msg = OAL_PTR_NULL;
     oal_int32 l_ret;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    oal_wireless_dev_stru *pst_wdev;
     wlan_p2p_mode_enum_uint8 en_p2p_mode;
 #endif
 
@@ -7251,8 +7260,7 @@ oal_uint32 wal_hipriv_del_vap(oal_net_device_stru *pst_net_dev, oal_int8 *pc_par
     // 删除vap 时需要将参数赋值。
     ((mac_cfg_del_vap_param_stru *)st_write_msg.auc_value)->pst_net_dev = pst_net_dev;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    pst_wdev = pst_net_dev->ieee80211_ptr;
-    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_wdev->iftype);
+    en_p2p_mode = wal_netdev_to_mac_p2p_mode(pst_net_dev);
     if (en_p2p_mode == WLAN_P2P_BUTT) {
         OAM_ERROR_LOG0(0, OAM_SF_ANY, "{wal_hipriv_del_vap::wal_wireless_iftype_to_mac_p2p_mode return BUFF}\r\n");
         return OAL_ERR_CODE_INVALID_CONFIG;
@@ -11339,7 +11347,6 @@ oal_int32 wal_start_vap(oal_net_device_stru *pst_net_dev)
     oal_uint32 ul_err_code;
 #ifdef _PRE_WLAN_FEATURE_P2P
     wlan_p2p_mode_enum_uint8 en_p2p_mode;
-    oal_wireless_dev_stru *pst_wdev;
 #endif
 
     if (OAL_UNLIKELY(pst_net_dev == OAL_PTR_NULL)) {
@@ -11356,8 +11363,7 @@ oal_int32 wal_start_vap(oal_net_device_stru *pst_net_dev)
     WAL_WRITE_MSG_HDR_INIT(&st_write_msg, WLAN_CFGID_START_VAP, OAL_SIZEOF(mac_cfg_start_vap_param_stru));
     ((mac_cfg_start_vap_param_stru *)st_write_msg.auc_value)->pst_net_dev = pst_net_dev;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    pst_wdev = pst_net_dev->ieee80211_ptr;
-    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_wdev->iftype);
+    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_net_dev->ieee80211_ptr->iftype);
     if (en_p2p_mode == WLAN_P2P_BUTT) {
         OAM_ERROR_LOG0(0, OAM_SF_ANY, "{wal_start_vap::wal_wireless_iftype_to_mac_p2p_mode return BUFF}\r\n");
         return -OAL_EINVAL;
@@ -11404,7 +11410,6 @@ oal_int32 wal_stop_vap(oal_net_device_stru *pst_net_dev)
     oal_int32 l_ret;
 #ifdef _PRE_WLAN_FEATURE_P2P
     wlan_p2p_mode_enum_uint8 en_p2p_mode;
-    oal_wireless_dev_stru *pst_wdev;
 #endif
 
     if (OAL_UNLIKELY(pst_net_dev == OAL_PTR_NULL)) {
@@ -11426,8 +11431,7 @@ oal_int32 wal_stop_vap(oal_net_device_stru *pst_net_dev)
     WAL_WRITE_MSG_HDR_INIT(&st_write_msg, WLAN_CFGID_DOWN_VAP, OAL_SIZEOF(mac_cfg_down_vap_param_stru));
     ((mac_cfg_down_vap_param_stru *)st_write_msg.auc_value)->pst_net_dev = pst_net_dev;
 #ifdef _PRE_WLAN_FEATURE_P2P
-    pst_wdev = pst_net_dev->ieee80211_ptr;
-    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_wdev->iftype);
+    en_p2p_mode = wal_wireless_iftype_to_mac_p2p_mode(pst_net_dev->ieee80211_ptr->iftype);
     if (en_p2p_mode == WLAN_P2P_BUTT) {
         OAM_ERROR_LOG0(0, OAM_SF_ANY, "{wal_stop_vap::wal_wireless_iftype_to_mac_p2p_mode return BUFF}\r\n");
         return -OAL_EINVAL;
@@ -11768,23 +11772,16 @@ oal_void wal_set_mac_addr(oal_net_device_stru *pst_net_dev)
 #endif
     }
 
-    switch (pst_wdev->iftype) {
-        case NL80211_IFTYPE_P2P_DEVICE: {
-            /* 产生P2P device MAC 地址，将本地mac 地址bit 设置为1 */
-            auc_primary_mac_addr[0] |= 0x02;
-            oal_set_mac_addr((oal_uint8 *)OAL_NETDEVICE_MAC_ADDR(pst_net_dev), auc_primary_mac_addr);
-
-            break;
-        }
-        default:
-        {
+    if ((pst_wdev->iftype == NL80211_IFTYPE_P2P_DEVICE) || (oal_strcmp("p2p0", pst_net_dev->name) == 0)) {
+        /* 产生P2P device MAC 地址，将本地mac 地址bit 设置为1 */
+        auc_primary_mac_addr[0] |= 0x02;
+        oal_set_mac_addr((oal_uint8 *)OAL_NETDEVICE_MAC_ADDR(pst_net_dev), auc_primary_mac_addr);
+    } else {
 #ifdef _PRE_PLAT_FEATURE_CUSTOMIZE
-            hwifi_get_mac_addr(auc_primary_mac_addr);
-            auc_primary_mac_addr[0] &= (~0x02);
+        hwifi_get_mac_addr(auc_primary_mac_addr);
+        auc_primary_mac_addr[0] &= (~0x02);
 #endif
-            oal_set_mac_addr((oal_uint8 *)OAL_NETDEVICE_MAC_ADDR(pst_net_dev), auc_primary_mac_addr);
-            break;
-        }
+        oal_set_mac_addr((oal_uint8 *)OAL_NETDEVICE_MAC_ADDR(pst_net_dev), auc_primary_mac_addr);
     }
 
     return;
@@ -11809,7 +11806,7 @@ oal_int32 wal_init_wlan_netdev(oal_wiphy_stru *pst_wiphy, char *dev_name)
     if ((strcmp("wlan0", dev_name)) == 0) {
         en_type = NL80211_IFTYPE_STATION;
     } else if ((strcmp("p2p0", dev_name)) == 0) {
-        en_type = NL80211_IFTYPE_P2P_DEVICE;
+        en_type = NL80211_IFTYPE_STATION;
     } else {
         OAM_WARNING_LOG0(0, OAM_SF_ANY, "{wal_init_wlan_netdev::dev name is not wlan0 or p2p0}\r\n");
         return OAL_SUCC;
@@ -11883,10 +11880,10 @@ oal_int32 wal_init_wlan_netdev(oal_wiphy_stru *pst_wiphy, char *dev_name)
     pst_wiphy_priv = (mac_wiphy_priv_stru *)(oal_wiphy_priv(pst_wiphy));
 
 #ifdef _PRE_WLAN_FEATURE_P2P
-    if (en_type == NL80211_IFTYPE_STATION) {
+    if ((strcmp("wlan0", dev_name)) == 0) {
         /* 如果创建wlan0， 则保存wlan0 为主net_device,p2p0 和p2p-p2p0 MAC 地址从主netdevice 获取 */
         pst_wiphy_priv->pst_mac_device->st_p2p_info.pst_primary_net_device = pst_net_dev;
-    } else if (en_type == NL80211_IFTYPE_P2P_DEVICE) {
+    } else if ((strcmp("p2p0", dev_name)) == 0) {
         pst_wiphy_priv->pst_mac_device->st_p2p_info.pst_p2p_net_device = pst_net_dev;
     }
 #endif

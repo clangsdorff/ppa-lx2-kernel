@@ -185,10 +185,6 @@ OAL_STATIC oal_ieee80211_iface_limit sta_p2p_limits[] = {
         .max = 2,
         .types = BIT(NL80211_IFTYPE_P2P_GO) | BIT(NL80211_IFTYPE_P2P_CLIENT),
     },
-    {
-        .max = 1,
-        .types = BIT(NL80211_IFTYPE_P2P_DEVICE),
-    },
 };
 
 OAL_STATIC oal_ieee80211_iface_combination
@@ -269,11 +265,6 @@ static const struct ieee80211_txrx_stypes wal_cfg80211_default_mgmt_stypes[NUM_N
               BIT(IEEE80211_STYPE_AUTH >> 4) |
               BIT(IEEE80211_STYPE_DEAUTH >> 4) |
               BIT(IEEE80211_STYPE_ACTION >> 4) },
-#if defined(_PRE_WLAN_FEATURE_P2P)
-    [NL80211_IFTYPE_P2P_DEVICE] = {
-        .tx = 0xffff,
-        .rx = BIT(IEEE80211_STYPE_ACTION >> 4) | BIT(IEEE80211_STYPE_PROBE_REQ >> 4) },
-#endif /* WL_CFG80211_P2P_DEV_IF */
 };
 
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3,10,44) */
@@ -798,7 +789,7 @@ oal_uint32 wal_cfg80211_add_vap(mac_cfg_add_vap_param_stru *pst_add_vap_param)
     }
 #ifdef _PRE_WLAN_FEATURE_P2P
     if (en_p2p_mode == WLAN_P2P_DEV_MODE) {
-        pst_wdev->iftype = NL80211_IFTYPE_P2P_DEVICE;
+        pst_wdev->iftype = NL80211_IFTYPE_STATION;
     } else if (en_p2p_mode == WLAN_P2P_CL_MODE) {
         pst_wdev->iftype = NL80211_IFTYPE_P2P_CLIENT;
     } else if (en_p2p_mode == WLAN_P2P_GO_MODE) {
@@ -3977,10 +3968,6 @@ OAL_STATIC oal_wireless_dev_stru *wal_cfg80211_add_virtual_intf(oal_wiphy_stru *
     mac_wiphy_priv_stru *pst_wiphy_priv;
     mac_device_stru *pst_mac_device;
     hmac_device_stru *pst_hmac_device;
-#if (!defined(_PRE_PRODUCT_ID_HI110X_HOST))
-    hmac_vap_stru *pst_p2p0_hmac_vap;
-    oal_uint8 uc_p2p0_vap_idx;
-#endif
     wal_msg_write_stru st_write_msg;
     wal_msg_stru *pst_rsp_msg = OAL_PTR_NULL;
     oal_uint8 uc_cfg_vap_id;
@@ -4030,22 +4017,8 @@ OAL_STATIC oal_wireless_dev_stru *wal_cfg80211_add_virtual_intf(oal_wiphy_stru *
                            en_type);
             return ERR_PTR(-EINVAL);
         case NL80211_IFTYPE_P2P_DEVICE:
-#if defined(_PRE_PRODUCT_ID_HI110X_HOST)
-            pst_net_dev = pst_mac_device->st_p2p_info.pst_p2p_net_device;
-            pst_wdev = pst_net_dev->ieee80211_ptr;
-#else
-            /* p2p0 在加载wifi 驱动后创建，不需要通过该接口创建，直接返回已创建的p2p0 wireless device 即可 */
-            uc_p2p0_vap_idx = pst_mac_device->st_p2p_info.uc_p2p0_vap_idx;
-            pst_p2p0_hmac_vap = (hmac_vap_stru *)mac_res_get_hmac_vap(uc_p2p0_vap_idx);
-            if (OAL_UNLIKELY(pst_p2p0_hmac_vap == OAL_PTR_NULL)) {
-                OAM_ERROR_LOG1(0, OAM_SF_ANY, "{wal_cfg80211_add_virtual_intf::pst_p2p0_hmac_vap[id=%d] null!!}",
-                               uc_p2p0_vap_idx);
-                return ERR_PTR(-ENODEV);
-            }
-            pst_net_dev = pst_p2p0_hmac_vap->pst_p2p0_net_device;
-            pst_wdev = pst_net_dev->ieee80211_ptr;
-#endif
-            return pst_wdev;
+            /* p2p0 is a registered netdev already on wdev_list; returning it would double-add */
+            return ERR_PTR(-EOPNOTSUPP);
         case NL80211_IFTYPE_P2P_CLIENT:
             en_vap_mode = WLAN_VAP_MODE_BSS_STA;
             en_p2p_mode = WLAN_P2P_CL_MODE;
@@ -4300,7 +4273,8 @@ OAL_STATIC oal_bool_enum_uint8 wal_cfg80211_check_is_primary_netdev(oal_wiphy_st
         OAM_WARNING_LOG0(0, OAM_SF_CFG, "{wal_cfg80211_check_is_primary_netdev::pst_mac_device is null!}");
         return OAL_FALSE;
     }
-    return mac_device->st_p2p_info.pst_primary_net_device == net_dev;
+    return (mac_device->st_p2p_info.pst_primary_net_device == net_dev) ||
+           (mac_device->st_p2p_info.pst_p2p_net_device == net_dev);
 }
 
 
@@ -5673,19 +5647,6 @@ oal_uint32 wal_cfg80211_mgmt_tx_status(frw_event_mem_stru *pst_event_mem)
 #if (_PRE_CONFIG_TARGET_PRODUCT != _PRE_TARGET_PRODUCT_TYPE_E5)
 
 
-OAL_STATIC oal_int32 wal_cfg80211_start_p2p_device(oal_wiphy_stru *pst_wiphy,
-                                                   oal_wireless_dev_stru *pst_wdev)
-{
-    return -OAL_EFAIL;
-}
-
-
-OAL_STATIC void wal_cfg80211_stop_p2p_device(oal_wiphy_stru *pst_wiphy,
-                                             oal_wireless_dev_stru *pst_wdev)
-{
-}
-
-
 static oal_int32 wal_cfg80211_set_power_mgmt(oal_wiphy_stru *pst_wiphy,
                                              oal_net_device_stru *pst_netdev,
                                              bool enabled, oal_int32 timeout)
@@ -5942,8 +5903,6 @@ OAL_STATIC oal_cfg80211_ops_stru g_wal_cfg80211_ops = {
     .mgmt_tx_cancel_wait = wal_cfg80211_mgmt_tx_cancel_wait,
 #endif
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 44))
-    .start_p2p_device = wal_cfg80211_start_p2p_device,
-    .stop_p2p_device = wal_cfg80211_stop_p2p_device,
     .set_power_mgmt = wal_cfg80211_set_power_mgmt,
 #ifdef _PRE_WLAN_FEATURE_11R
     .update_ft_ies = wal_cfg80211_update_ft_ies,
@@ -6065,8 +6024,7 @@ oal_uint32 wal_cfg80211_init(oal_void)
 #ifdef _PRE_WLAN_FEATURE_P2P
             pst_wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP)
                                          | BIT(NL80211_IFTYPE_P2P_CLIENT)
-                                         | BIT(NL80211_IFTYPE_P2P_GO)
-                                         | BIT(NL80211_IFTYPE_P2P_DEVICE);
+                                         | BIT(NL80211_IFTYPE_P2P_GO);
 #else
             pst_wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP);
 #endif
