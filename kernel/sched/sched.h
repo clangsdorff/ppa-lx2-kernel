@@ -1642,7 +1642,7 @@ static inline void finish_lock_switch(struct rq *rq, struct task_struct *prev)
 	 */
 	smp_store_release(&prev->on_cpu, 0);
 #endif
-#ifdef CONFIG_DEBUG_SPINLOCK
+#ifdef CONFIG_DEBUG_SPINLOCK_CHECKS
 	/* this is a valid case when another task releases the spinlock */
 	rq->lock.owner = current;
 #endif

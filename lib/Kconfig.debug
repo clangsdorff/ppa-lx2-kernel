@@ -1085,6 +1085,15 @@ config DEBUG_SPINLOCK
 	  best used in conjunction with the NMI watchdog so that spinlock
 	  deadlocks are also debuggable.
 
+config DEBUG_SPINLOCK_CHECKS
+	bool "Spinlock and rw-lock debugging: runtime checks"
+	depends on DEBUG_SPINLOCK
+	default y
+	help
+	  Say N to keep the DEBUG_SPINLOCK lock layout, which the prebuilt
+	  hisi block objects are compiled against, without paying for the
+	  magic and owner checks on every lock and unlock.
+
 config DEBUG_MUTEXES
 	bool "Mutex debugging: basic checks"
 	depends on DEBUG_KERNEL
