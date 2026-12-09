@@ -124,6 +124,7 @@ extern "C" {
 #define ADS_UL_SET_SEND_DATA_NUM_THREDHOLD(n)   (g_stAdsCtx.stAdsIpfCtx.ulThredHoldNum = (n))
 
 #define ADS_UL_RX_WAKE_LOCK_TMR_LEN     (g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen)
+#define ADS_WAKE_LOCK_TMR_LEN_MAX       (200)
 #define ADS_DL_TX_WAKE_LOCK_TMR_LEN     (g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen)
 
 /* 申请的AD需要偏移14作为IPF RD的目的地址，14为MAC头的长度 */

@@ -1370,8 +1370,8 @@ VOS_VOID ADS_InitIpfCtx(VOS_VOID)
     g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTimeout      = 0;
     g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTimeout      = 0;
 
-    g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen       = 500;
-    g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen       = 500;
+    g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen       = ADS_WAKE_LOCK_TMR_LEN_MAX;
+    g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen       = ADS_WAKE_LOCK_TMR_LEN_MAX;
 
     ulRet = TAF_ACORE_NV_READ(MODEM_ID_0,
                               en_NV_Item_ADS_WAKE_LOCK_CFG,
@@ -1382,6 +1382,17 @@ VOS_VOID ADS_InitIpfCtx(VOS_VOID)
         g_stAdsCtx.stAdsIpfCtx.ulWakeLockEnable     = stWakeLockCfg.ulEnable;
         g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen   = stWakeLockCfg.ulTxWakeTimeout;
         g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen   = stWakeLockCfg.ulRxWakeTimeout;
+
+        /* a 500 ms tail per packet burst keeps the AP awake under background traffic */
+        if (g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen > ADS_WAKE_LOCK_TMR_LEN_MAX)
+        {
+            g_stAdsCtx.stAdsIpfCtx.ulTxWakeLockTmrLen = ADS_WAKE_LOCK_TMR_LEN_MAX;
+        }
+
+        if (g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen > ADS_WAKE_LOCK_TMR_LEN_MAX)
+        {
+            g_stAdsCtx.stAdsIpfCtx.ulRxWakeLockTmrLen = ADS_WAKE_LOCK_TMR_LEN_MAX;
+        }
     }
 
     ulRet = TAF_ACORE_NV_READ(MODEM_ID_0,
