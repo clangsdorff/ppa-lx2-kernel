@@ -363,6 +363,7 @@ static int min_dynamic_vip_granularity;
 static int max_dynamic_vip_granularity = 32;
 static int min_migration_delay_granularity;
 static int max_migration_delay_granulartiy = 16;
+static int min_vip_nice_threshold = MIN_NICE;
 #endif
 
 #ifdef CONFIG_COMPACTION
@@ -419,6 +420,15 @@ static struct ctl_table kern_table[] = {
 		.proc_handler = proc_dointvec_minmax,
 		.extra1     = &min_migration_delay_granularity,
 		.extra2     = &max_migration_delay_granulartiy,
+	},
+	{
+		.procname   = "vip_nice_threshold",
+		.data       = &vip_nice_threshold,
+		.maxlen     = sizeof(int),
+		.mode       = 0644,
+		.proc_handler = proc_dointvec_minmax,
+		.extra1     = &min_vip_nice_threshold,
+		.extra2     = &zero,
 	},
 #endif
 #ifdef CONFIG_HW_QOS_THREAD

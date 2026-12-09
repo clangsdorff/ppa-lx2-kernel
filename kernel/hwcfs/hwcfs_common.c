@@ -30,6 +30,8 @@
 int vip_min_sched_delay_granularity; /* vip thread delay upper bound(ms) */
 int vip_max_dynamic_granularity = 32; /* vip dynamic max exist time(ms) */
 int vip_min_migration_delay = 10; /* vip min migration delay time(ms) */
+/* THREAD_PRIORITY_TOP_APP_BOOST, set on the top app ui and render threads; 0 disables */
+int vip_nice_threshold = -10;
 
 #define S2NS_T 1000000
 

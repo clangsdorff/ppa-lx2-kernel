@@ -3,4 +3,5 @@
 extern int vip_min_sched_delay_granularity;
 extern int vip_max_dynamic_granularity;
 extern int vip_min_migration_delay;
+extern int vip_nice_threshold;
 #endif

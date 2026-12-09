@@ -4640,6 +4640,10 @@ void set_user_nice(struct task_struct *p, long nice)
 		put_prev_task(rq, p);
 
 	p->static_prio = NICE_TO_PRIO(nice);
+#ifdef CONFIG_HW_VIP_THREAD
+	if (!(p->flags & PF_KTHREAD) && vip_nice_threshold < 0)
+		p->static_vip = nice <= vip_nice_threshold;
+#endif
 	set_load_weight(p);
 	old_prio = p->prio;
 	p->prio = effective_prio(p);
