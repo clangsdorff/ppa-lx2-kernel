@@ -33,7 +33,7 @@
 #define WLAN_SLEEP_DEFAULT_CHECK_CNT   5   /* 默认100ms */
 #define WLAN_SLEEP_LONG_CHECK_CNT      20  /* 入网阶段,延长至400ms */
 #define WLAN_SLEEP_FAST_CHECK_CNT      1   /* fast sleep,20ms */
-#define WLAN_WAKELOCK_HOLD_TIME        500 /* hold wakelock 500ms */
+#define WLAN_WAKELOCK_HOLD_TIME        200 /* hold wakelock 200ms */
 
 #define WLAN_SDIO_MSG_RETRY_NUM      3
 #define WLAN_WAKEUP_FAIL_MAX_TIMES   1             /* 连续多少次wakeup失败，可进入DFR流程 */
