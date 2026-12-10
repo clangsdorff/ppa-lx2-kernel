@@ -127,6 +127,8 @@ static void fuse_file_put(struct fuse_file *ff, bool sync, bool isdir)
 
 		if (ff->wrap_file.file)
 			delete_passthrough_file(ff->fc, &ff->wrap_file);
+		/* create error paths get here without fuse_release_common() */
+		fuse_passthrough_release(&ff->passthrough);
 		kfree(ff);
 	}
 }
@@ -152,6 +154,7 @@ int fuse_do_open(struct fuse_conn *fc, u64 nodeid, struct file *file,
 		if (!err) {
 			ff->fh = wrap_outarg.outarg.fh;
 			ff->open_flags = wrap_outarg.outarg.open_flags;
+			fuse_passthrough_setup(fc, ff, &wrap_outarg.outarg);
 		} else if (err != -ENOSYS || isdir) {
 			fuse_file_free(ff);
 			return err;
@@ -275,6 +278,8 @@ void fuse_release_common(struct file *file, bool isdir)
 	struct fuse_file *ff = file->private_data;
 	struct fuse_req *req = ff->reserved_req;
 	int opcode = isdir ? FUSE_RELEASEDIR : FUSE_RELEASE;
+
+	fuse_passthrough_release(&ff->passthrough);
 
 	fuse_prepare_release(ff, file->f_flags, opcode);
 

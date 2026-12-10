@@ -26,6 +26,7 @@
 #include <linux/xattr.h>
 #include <linux/pid_namespace.h>
 #include <linux/refcount.h>
+#include <linux/idr.h>
 
 #define OPT_META_UPDATE_LIMITED_NUMBER 64
 
@@ -159,6 +160,11 @@ struct fuse_wrap_open_out {
 
 struct fuse_conn;
 
+/** Lower file used to serve I/O of a passthrough fuse_file */
+struct fuse_passthrough {
+	struct file *filp;
+};
+
 struct fuse_file {
 	/** Fuse connection for this file */
 	struct fuse_conn *fc;
@@ -183,6 +189,9 @@ struct fuse_file {
 
 	/** Entry on inode's write_files list */
 	struct list_head write_entry;
+
+	/** Lower file, filp is NULL unless passthrough is in use */
+	struct fuse_passthrough passthrough;
 
 	/** RB node to be linked on fuse_conn->polled_files */
 	struct rb_node polled_node;
@@ -672,6 +681,9 @@ struct fuse_conn {
 	/** Allow other than the mounter user to access the filesystem ? */
 	unsigned allow_other:1;
 
+	/** Did the daemon negotiate FUSE_PASSTHROUGH? */
+	unsigned passthrough:1;
+
 	/** The number of requests waiting for completion */
 	atomic_t num_waiting;
 
@@ -716,6 +728,12 @@ struct fuse_conn {
 	spinlock_t passthrough_files_lock;
 
 	struct list_head passthrough_files;
+
+	/** Lower files registered by ioctl and not yet claimed by an open */
+	struct idr passthrough_req;
+
+	/** Protects passthrough_req */
+	spinlock_t passthrough_req_lock;
 };
 
 static inline struct fuse_conn *get_fuse_conn_super(struct super_block *sb)
@@ -1053,6 +1071,12 @@ void fuse_pass_through_open_out_args(struct fuse_conn *fc, struct fuse_req *req)
 
 int fuse_flush_update_offset_size(
 	struct fuse_file *ff, struct inode *inode);
+
+/* passthrough.c */
+int fuse_passthrough_open(struct fuse_dev *fud, u32 lower_fd);
+int fuse_passthrough_setup(struct fuse_conn *fc, struct fuse_file *ff,
+			   struct fuse_open_out *openarg);
+void fuse_passthrough_release(struct fuse_passthrough *passthrough);
 
 ssize_t fuse_pass_through_rw_iter(
 	struct kiocb *iocb, struct iov_iter *direction, int flag);
