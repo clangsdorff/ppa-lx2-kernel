@@ -1342,7 +1342,7 @@ static int calculate_termination_uuc(struct smartstar_coul_device *di,
 #if RBATT_ADJ
 	if (di->rbatt_ratio || di->rbatt_ratio_avg) {
 		ratio = di->rbatt_ratio_avg ? di->rbatt_ratio_avg : di->rbatt_ratio;
-		if (di->rbatt_ratio)
+		if (di->rbatt_ratio && di->batt_soc_real <= UUC_FIFO_CURRENT_SOC)
 			i_ma = di->last_fifo_iavg_ma;
 		if (LOW_TEMP_OPT_OPEN == low_temp_opt_flag) {
 			if ((ratio > 0) && (ratio < 100) && (batt_temp_degc < 15))
