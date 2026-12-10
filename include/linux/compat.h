@@ -710,6 +710,9 @@ extern ssize_t compat_rw_copy_check_uvector(int type,
 
 extern void __user *compat_alloc_user_space(unsigned long len);
 
+asmlinkage long compat_sys_process_madvise(compat_int_t pidfd,
+		const struct compat_iovec __user *vec, compat_ulong_t vlen,
+		compat_int_t behavior, compat_uint_t flags);
 asmlinkage ssize_t compat_sys_process_vm_readv(compat_pid_t pid,
 		const struct compat_iovec __user *lvec,
 		compat_ulong_t liovcnt, const struct compat_iovec __user *rvec,
