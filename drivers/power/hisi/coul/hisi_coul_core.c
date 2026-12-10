@@ -3895,7 +3895,7 @@ static void coul_learn_rbatt_ratio(struct smartstar_coul_device *di,
 
 	if (avg_c < RBATT_LEARN_CURR_MIN || di->charging_state == CHARGING_STATE_CHARGE_START)
 		return;
-	if (di->batt_temp < RBATT_LEARN_TEMP_MIN || di->soc_limit_flag == 2)
+	if (di->batt_temp < RBATT_LEARN_TEMP_MIN || di->soc_limit_flag == 2 || ratio <= 0)
 		return;
 	ratio = clamp_val(ratio, RBATT_LEARN_RATIO_MIN, RBATT_LEARN_RATIO_MAX);
 	if (di->rbatt_ratio_samples < RBATT_LEARN_WEIGHT)
