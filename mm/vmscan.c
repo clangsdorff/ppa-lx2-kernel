@@ -1663,6 +1663,66 @@ unsigned long reclaim_pages_from_list(struct list_head *page_list,
 #endif
 
 /*
+ * Reclaim a list of pages isolated with isolate_lru_page().  The isolated
+ * counters are charged here because shrink_page_list() uncharges them for
+ * freed pages when called without a pgdat.
+ */
+unsigned long reclaim_pages(struct list_head *page_list)
+{
+	struct scan_control sc = {
+		.gfp_mask = GFP_KERNEL,
+		.priority = DEF_PRIORITY,
+		.may_writepage = 1,
+		.may_unmap = 1,
+		.may_swap = 1,
+	};
+	struct reclaim_stat stat = {};
+	unsigned long nr_reclaimed;
+	struct page *page, *next;
+	int file;
+
+	list_for_each_entry_safe(page, next, page_list, lru) {
+		/*
+		 * A lazyfree page redirtied under us is turned back into a
+		 * swap backed one by shrink_page_list(), which would move it
+		 * to the other isolated counter.
+		 */
+		if (PageAnon(page) && !PageSwapBacked(page)) {
+			list_del(&page->lru);
+			putback_lru_page(page);
+			continue;
+		}
+
+		ClearPageActive(page);
+		file = page_is_file_cache(page);
+		inc_node_page_state(page, NR_ISOLATED_ANON + file);
+#ifdef CONFIG_ISOLATE_COUNT
+		if (file)
+			atomic_long_add(1, &p_reclaim_file_nums);
+#endif
+	}
+
+	if (list_empty(page_list))
+		return 0;
+
+	nr_reclaimed = shrink_page_list(page_list, NULL, &sc, 0, &stat, false);
+
+	while (!list_empty(page_list)) {
+		page = lru_to_page(page_list);
+		list_del(&page->lru);
+		file = page_is_file_cache(page);
+		dec_node_page_state(page, NR_ISOLATED_ANON + file);
+#ifdef CONFIG_ISOLATE_COUNT
+		if (file)
+			atomic_long_sub(1, &p_reclaim_file_nums);
+#endif
+		putback_lru_page(page);
+	}
+
+	return nr_reclaimed;
+}
+
+/*
  * Attempt to remove the specified page from its LRU.  Only take this page
  * if it is of the appropriate PageActive status.  Pages which are being
  * freed elsewhere are also ignored.
