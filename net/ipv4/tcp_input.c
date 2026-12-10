@@ -6791,6 +6791,8 @@ int tcp_rcv_state_process(struct sock *sk, struct sk_buff *skb)
 				tcp_send_ack(sk);
 		}
 #endif
+		if (sk->sk_shutdown & SEND_SHUTDOWN)
+			tcp_shutdown(sk, SEND_SHUTDOWN);
 		break;
 
 	case TCP_FIN_WAIT1: {
