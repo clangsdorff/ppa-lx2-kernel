@@ -1338,7 +1338,6 @@ static int hisi_bci_battery_get_property(struct power_supply *psy,
 		val->intval = di->bat_technolog;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY_RM:
-	case POWER_SUPPLY_PROP_CHARGE_NOW:
 		val->intval = di->bat_rm;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY_FCC:
@@ -1375,6 +1374,7 @@ static int hisi_bci_battery_get_property(struct power_supply *psy,
 		val->intval = hisi_bci_battery_get_scp_status(di);
 		scp_status = val->intval;
 		break;
+	case POWER_SUPPLY_PROP_CHARGE_NOW:
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
 		val->intval = di->bat_rm * 1000;
 		break;
