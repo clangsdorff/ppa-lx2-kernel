@@ -3740,7 +3740,7 @@ static void coul_get_initial_ocv(struct smartstar_coul_device *di)
 		coul_core_info("using pmu ocv from fastboot.\n");
 	}
 
-	if (ocv_uv <= CAPACITY_INVALID_AREA_2500) {
+	if (ocv_uv < CAPACITY_DENSE_AREA_3200) {
 		ocv_uv = coul_estimate_initial_ocv(di, ocvreg);
 		di->batt_ocv_temp = di->batt_temp;
 		di->batt_ocv = ocv_uv;
