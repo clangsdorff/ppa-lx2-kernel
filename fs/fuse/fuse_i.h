@@ -160,9 +160,10 @@ struct fuse_wrap_open_out {
 
 struct fuse_conn;
 
-/** Lower file used to serve I/O of a passthrough fuse_file */
+/** Lower file and daemon creds used to serve I/O of a passthrough fuse_file */
 struct fuse_passthrough {
 	struct file *filp;
+	struct cred *cred;
 };
 
 struct fuse_file {
@@ -1077,6 +1078,8 @@ int fuse_passthrough_open(struct fuse_dev *fud, u32 lower_fd);
 int fuse_passthrough_setup(struct fuse_conn *fc, struct fuse_file *ff,
 			   struct fuse_open_out *openarg);
 void fuse_passthrough_release(struct fuse_passthrough *passthrough);
+ssize_t fuse_passthrough_read_iter(struct kiocb *iocb, struct iov_iter *to);
+ssize_t fuse_passthrough_write_iter(struct kiocb *iocb, struct iov_iter *from);
 
 ssize_t fuse_pass_through_rw_iter(
 	struct kiocb *iocb, struct iov_iter *direction, int flag);
