@@ -26,11 +26,20 @@
  * Bitmask made from a "or" of all commands within enum membarrier_cmd,
  * except MEMBARRIER_CMD_QUERY.
  */
+#ifdef CONFIG_ARCH_HAS_MEMBARRIER_SYNC_CORE
+#define MEMBARRIER_SYNC_CORE_BITMASK					\
+	(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE			\
+	| MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE)
+#else
+#define MEMBARRIER_SYNC_CORE_BITMASK	0
+#endif
+
 #define MEMBARRIER_CMD_BITMASK	\
 	(MEMBARRIER_CMD_GLOBAL | MEMBARRIER_CMD_GLOBAL_EXPEDITED	\
 	| MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED			\
 	| MEMBARRIER_CMD_PRIVATE_EXPEDITED				\
-	| MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED)
+	| MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED			\
+	| MEMBARRIER_SYNC_CORE_BITMASK)
 
 static DEFINE_MUTEX(membarrier_ipi_mutex);
 
@@ -91,14 +100,13 @@ static int membarrier_global_expedited(void)
 	return 0;
 }
 
-static int membarrier_private_expedited(void)
+static int membarrier_private_expedited(int ready_state)
 {
 	int cpu;
 	bool fallback = false;
 	cpumask_var_t tmpmask;
 
-	if (!(atomic_read(&current->mm->membarrier_state)
-			& MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY))
+	if (!(atomic_read(&current->mm->membarrier_state) & ready_state))
 		return -EPERM;
 
 	if (num_online_cpus() == 1)
@@ -180,7 +188,7 @@ static void membarrier_register_global_expedited(void)
 			&mm->membarrier_state);
 }
 
-static void membarrier_register_private_expedited(void)
+static void membarrier_register_private_expedited(int ready_state)
 {
 	struct task_struct *p = current;
 	struct mm_struct *mm = p->mm;
@@ -190,11 +198,9 @@ static void membarrier_register_private_expedited(void)
 	 * groups, which use the same mm. (CLONE_VM but not
 	 * CLONE_THREAD).
 	 */
-	if (atomic_read(&mm->membarrier_state)
-			& MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY)
+	if (atomic_read(&mm->membarrier_state) & ready_state)
 		return;
-	atomic_or(MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY,
-			&mm->membarrier_state);
+	atomic_or(ready_state, &mm->membarrier_state);
 }
 
 /**
@@ -250,9 +256,22 @@ SYSCALL_DEFINE2(membarrier, int, cmd, int, flags)
 		membarrier_register_global_expedited();
 		return 0;
 	case MEMBARRIER_CMD_PRIVATE_EXPEDITED:
-		return membarrier_private_expedited();
+		return membarrier_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY);
 	case MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED:
-		membarrier_register_private_expedited();
+		membarrier_register_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY);
+		return 0;
+	case MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE:
+		if (!IS_ENABLED(CONFIG_ARCH_HAS_MEMBARRIER_SYNC_CORE))
+			return -EINVAL;
+		return membarrier_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_SYNC_CORE_READY);
+	case MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE:
+		if (!IS_ENABLED(CONFIG_ARCH_HAS_MEMBARRIER_SYNC_CORE))
+			return -EINVAL;
+		membarrier_register_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_SYNC_CORE_READY);
 		return 0;
 	default:
 		return -EINVAL;

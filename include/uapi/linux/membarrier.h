@@ -69,6 +69,14 @@
  *                          intent to use the private expedited command
  *                          prior to using it, otherwise this command
  *                          returns -EPERM.
+ * @MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE:
+ *                          Like MEMBARRIER_CMD_PRIVATE_EXPEDITED, and also
+ *                          ensure all sibling threads execute a core
+ *                          serializing instruction before returning to
+ *                          user-space. Requires prior registration.
+ * @MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE:
+ *                          Register the process intent to use
+ *                          MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE.
  * @MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED:
  *                          Register the process intent to use
  *                          MEMBARRIER_CMD_PRIVATE_EXPEDITED. Always
@@ -85,6 +93,8 @@ enum membarrier_cmd {
 	MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED	= (1 << 2),
 	MEMBARRIER_CMD_PRIVATE_EXPEDITED		= (1 << 3),
 	MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED	= (1 << 4),
+	MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE	= (1 << 5),
+	MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE	= (1 << 6),
 
 	/* Alias for header backward compatibility. */
 	MEMBARRIER_CMD_SHARED				= MEMBARRIER_CMD_GLOBAL,

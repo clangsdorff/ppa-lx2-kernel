@@ -1716,6 +1716,9 @@ config PCI_QUIRKS
 	  bugs/quirks. Disable this only if your target machine is
 	  unaffected by PCI quirks.
 
+config ARCH_HAS_MEMBARRIER_SYNC_CORE
+	bool
+
 config MEMBARRIER
 	bool "Enable membarrier() system call" if EXPERT
 	default y
