@@ -354,6 +354,10 @@ int hisi_cpufreq_set(struct hvdev *cpu_hvdev, unsigned int freq)
 	if (IS_ERR_OR_NULL(cpu_hvdev))
 		return -ENODEV;
 
+	/* the LPM3 table tops out at 1709 MHz and rounds a 1697 MHz vote down to 1536 */
+	if (freq == 1697000)
+		freq = 1709000;
+
 	return hisi_hv_set_freq(cpu_hvdev, freq);
 }
 
