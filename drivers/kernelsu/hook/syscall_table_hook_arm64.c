@@ -23,6 +23,7 @@
 #define __AARCH64_execve	221
 #define __AARCH64_execveat	281
 #define __AARCH64_faccessat	48
+#define __AARCH64_faccessat2	439
 #define __AARCH64_newfstatat	79
 #define __AARCH64_newfstat	80
 #define __AARCH64_read		63
@@ -32,6 +33,7 @@
 #define __ARMEABI_execve	11
 #define __ARMEABI_execveat	387
 #define __ARMEABI_faccessat	334
+#define __ARMEABI_faccessat2	439
 #define __ARMEABI_fstatat64	327
 #define __ARMEABI_fstat64	197
 #define __ARMEABI_read		3
@@ -242,6 +244,13 @@ asmlinkage long hook_aarch64_faccessat(int dfd, const char __user * filename, in
 	return sys_faccessat(dfd, filename, mode);
 }
 
+static void *aarch64_faccessat2 __read_mostly = nullptr;
+asmlinkage long hook_aarch64_faccessat2(int dfd, const char __user * filename, int mode, int flags)
+{
+	ksu_handle_faccessat(&dfd, &filename, &mode, &flags);
+	return sys_faccessat2(dfd, filename, mode, flags);
+}
+
 static void *aarch64_newfstatat __read_mostly = nullptr;
 asmlinkage long hook_aarch64_newfstatat(int dfd, const char __user * filename, struct stat __user * statbuf, int flag)
 {
@@ -297,6 +306,13 @@ asmlinkage long hook_armeabi_faccessat(int dfd, const char __user * filename, in
 {
 	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
 	return sys_faccessat(dfd, filename, mode);
+}
+
+static void *armeabi_faccessat2 __read_mostly = nullptr;
+asmlinkage long hook_armeabi_faccessat2(int dfd, const char __user * filename, int mode, int flags)
+{
+	ksu_handle_faccessat(&dfd, &filename, &mode, &flags);
+	return sys_faccessat2(dfd, filename, mode, flags);
 }
 
 static void *armeabi_fstatat64 __read_mostly = nullptr;
@@ -362,6 +378,9 @@ static void syscall_table_sucompat_enable()
 	replace_syscall((void *)&aarch64_execveat, __AARCH64_execveat, (void *)hook_aarch64_execveat, native_sct);
 #endif
 	replace_syscall((void *)&aarch64_faccessat, __AARCH64_faccessat, (void *)hook_aarch64_faccessat, native_sct);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+	replace_syscall((void *)&aarch64_faccessat2, __AARCH64_faccessat2, (void *)hook_aarch64_faccessat2, native_sct);
+#endif
 	replace_syscall((void *)&aarch64_newfstatat, __AARCH64_newfstatat, (void *)hook_aarch64_newfstatat, native_sct);
 
 #if defined(CONFIG_COMPAT)
@@ -370,6 +389,9 @@ static void syscall_table_sucompat_enable()
 	replace_syscall((void *)&armeabi_execveat, __ARMEABI_execveat, (void *)hook_armeabi_execveat, compat_sct);
 #endif
 	replace_syscall((void *)&armeabi_faccessat, __ARMEABI_faccessat, (void *)hook_armeabi_faccessat, compat_sct);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+	replace_syscall((void *)&armeabi_faccessat2, __ARMEABI_faccessat2, (void *)hook_armeabi_faccessat2, compat_sct);
+#endif
 	replace_syscall((void *)&armeabi_fstatat64, __ARMEABI_fstatat64, (void *)hook_armeabi_fstatat64, compat_sct);
 #endif
 
@@ -382,12 +404,18 @@ static void syscall_table_sucompat_disable()
 	restore_syscall((void *)&aarch64_execve, __AARCH64_execve, (void *)hook_aarch64_execve, native_sct);
 	restore_syscall((void *)&aarch64_execveat, __AARCH64_execveat, (void *)hook_aarch64_execveat, native_sct);
 	restore_syscall((void *)&aarch64_faccessat, __AARCH64_faccessat, (void *)hook_aarch64_faccessat, native_sct);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+	restore_syscall((void *)&aarch64_faccessat2, __AARCH64_faccessat2, (void *)hook_aarch64_faccessat2, native_sct);
+#endif
 	restore_syscall((void *)&aarch64_newfstatat, __AARCH64_newfstatat, (void *)hook_aarch64_newfstatat, native_sct);
 
 #if defined(CONFIG_COMPAT)
 	restore_syscall((void *)&armeabi_execve, __ARMEABI_execve, (void *)hook_armeabi_execve, compat_sct);
 	restore_syscall((void *)&armeabi_execveat, __ARMEABI_execveat, (void *)hook_armeabi_execveat, compat_sct);
 	restore_syscall((void *)&armeabi_faccessat, __ARMEABI_faccessat, (void *)hook_armeabi_faccessat, compat_sct);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+	restore_syscall((void *)&armeabi_faccessat2, __ARMEABI_faccessat2, (void *)hook_armeabi_faccessat2, compat_sct);
+#endif
 	restore_syscall((void *)&armeabi_fstatat64, __ARMEABI_fstatat64, (void *)hook_armeabi_fstatat64, compat_sct);
 #endif
 }
