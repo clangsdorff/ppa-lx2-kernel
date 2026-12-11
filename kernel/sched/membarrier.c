@@ -34,18 +34,33 @@
 #define MEMBARRIER_SYNC_CORE_BITMASK	0
 #endif
 
+#ifdef CONFIG_RSEQ
+#define MEMBARRIER_RSEQ_BITMASK						\
+	(MEMBARRIER_CMD_PRIVATE_EXPEDITED_RSEQ				\
+	| MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ)
+#else
+#define MEMBARRIER_RSEQ_BITMASK	0
+#endif
+
 #define MEMBARRIER_CMD_BITMASK	\
 	(MEMBARRIER_CMD_GLOBAL | MEMBARRIER_CMD_GLOBAL_EXPEDITED	\
 	| MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED			\
 	| MEMBARRIER_CMD_PRIVATE_EXPEDITED				\
 	| MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED			\
-	| MEMBARRIER_SYNC_CORE_BITMASK)
+	| MEMBARRIER_SYNC_CORE_BITMASK					\
+	| MEMBARRIER_RSEQ_BITMASK)
 
 static DEFINE_MUTEX(membarrier_ipi_mutex);
 
 static void ipi_mb(void *info)
 {
 	smp_mb();	/* IPIs should be serializing but paranoid. */
+}
+
+static void ipi_rseq(void *info)
+{
+	smp_mb();
+	rseq_preempt(current);
 }
 
 static int membarrier_global_expedited(void)
@@ -100,14 +115,18 @@ static int membarrier_global_expedited(void)
 	return 0;
 }
 
-static int membarrier_private_expedited(int ready_state)
+static int membarrier_private_expedited(int ready_state, int cpu_id)
 {
 	int cpu;
 	bool fallback = false;
 	cpumask_var_t tmpmask;
+	smp_call_func_t ipi_func = ipi_mb;
 
 	if (!(atomic_read(&current->mm->membarrier_state) & ready_state))
 		return -EPERM;
+
+	if (ready_state == MEMBARRIER_STATE_PRIVATE_EXPEDITED_RSEQ_READY)
+		ipi_func = ipi_rseq;
 
 	if (num_online_cpus() == 1)
 		return 0;
@@ -117,6 +136,27 @@ static int membarrier_private_expedited(int ready_state)
 	 * scheduler.
 	 */
 	smp_mb();	/* system call entry is not a mb. */
+
+	if (cpu_id >= 0) {
+		struct task_struct *p;
+		bool target;
+
+		mutex_lock(&membarrier_ipi_mutex);
+		cpus_read_lock();
+		if (cpu_id < nr_cpu_ids && cpu_online(cpu_id)) {
+			rcu_read_lock();
+			p = task_rcu_dereference(&cpu_rq(cpu_id)->curr);
+			target = p && p->mm == current->mm;
+			rcu_read_unlock();
+			if (target)
+				smp_call_function_single(cpu_id, ipi_func,
+							 NULL, 1);
+		}
+		cpus_read_unlock();
+		smp_mb();	/* exit from system call is not a mb */
+		mutex_unlock(&membarrier_ipi_mutex);
+		return 0;
+	}
 
 	/*
 	 * Expedited membarrier commands guarantee that they won't
@@ -149,13 +189,13 @@ static int membarrier_private_expedited(int ready_state)
 			if (!fallback)
 				__cpumask_set_cpu(cpu, tmpmask);
 			else
-				smp_call_function_single(cpu, ipi_mb, NULL, 1);
+				smp_call_function_single(cpu, ipi_func, NULL, 1);
 		}
 		rcu_read_unlock();
 	}
 	if (!fallback) {
 		preempt_disable();
-		smp_call_function_many(tmpmask, ipi_mb, NULL, 1);
+		smp_call_function_many(tmpmask, ipi_func, NULL, 1);
 		preempt_enable();
 		free_cpumask_var(tmpmask);
 	}
@@ -206,7 +246,8 @@ static void membarrier_register_private_expedited(int ready_state)
 /**
  * sys_membarrier - issue memory barriers on a set of threads
  * @cmd:   Takes command values defined in enum membarrier_cmd.
- * @flags: Currently needs to be 0. For future extensions.
+ * @flags: 0, or MEMBARRIER_CMD_FLAG_CPU for PRIVATE_EXPEDITED_RSEQ.
+ * @cpu_id: target CPU when MEMBARRIER_CMD_FLAG_CPU is set.
  *
  * If this system call is not implemented, -ENOSYS is returned. If the
  * command specified does not exist, not available on the running
@@ -230,10 +271,17 @@ static void membarrier_register_private_expedited(int ready_state)
  *        smp_mb()           X           O            O
  *        sys_membarrier()   O           O            O
  */
-SYSCALL_DEFINE2(membarrier, int, cmd, int, flags)
+SYSCALL_DEFINE3(membarrier, int, cmd, unsigned int, flags, int, cpu_id)
 {
-	if (unlikely(flags))
+	if (cmd == MEMBARRIER_CMD_PRIVATE_EXPEDITED_RSEQ) {
+		if (unlikely(flags && flags != MEMBARRIER_CMD_FLAG_CPU))
+			return -EINVAL;
+	} else if (unlikely(flags)) {
 		return -EINVAL;
+	}
+	if (!(flags & MEMBARRIER_CMD_FLAG_CPU))
+		cpu_id = -1;
+
 	switch (cmd) {
 	case MEMBARRIER_CMD_QUERY:
 	{
@@ -257,7 +305,8 @@ SYSCALL_DEFINE2(membarrier, int, cmd, int, flags)
 		return 0;
 	case MEMBARRIER_CMD_PRIVATE_EXPEDITED:
 		return membarrier_private_expedited(
-				MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY);
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY,
+				cpu_id);
 	case MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED:
 		membarrier_register_private_expedited(
 				MEMBARRIER_STATE_PRIVATE_EXPEDITED_READY);
@@ -266,12 +315,25 @@ SYSCALL_DEFINE2(membarrier, int, cmd, int, flags)
 		if (!IS_ENABLED(CONFIG_ARCH_HAS_MEMBARRIER_SYNC_CORE))
 			return -EINVAL;
 		return membarrier_private_expedited(
-				MEMBARRIER_STATE_PRIVATE_EXPEDITED_SYNC_CORE_READY);
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_SYNC_CORE_READY,
+				cpu_id);
 	case MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE:
 		if (!IS_ENABLED(CONFIG_ARCH_HAS_MEMBARRIER_SYNC_CORE))
 			return -EINVAL;
 		membarrier_register_private_expedited(
 				MEMBARRIER_STATE_PRIVATE_EXPEDITED_SYNC_CORE_READY);
+		return 0;
+	case MEMBARRIER_CMD_PRIVATE_EXPEDITED_RSEQ:
+		if (!IS_ENABLED(CONFIG_RSEQ))
+			return -EINVAL;
+		return membarrier_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_RSEQ_READY,
+				cpu_id);
+	case MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ:
+		if (!IS_ENABLED(CONFIG_RSEQ))
+			return -EINVAL;
+		membarrier_register_private_expedited(
+				MEMBARRIER_STATE_PRIVATE_EXPEDITED_RSEQ_READY);
 		return 0;
 	default:
 		return -EINVAL;
