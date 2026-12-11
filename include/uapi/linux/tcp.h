@@ -120,6 +120,7 @@ enum {
 #define TCP_FASTOPEN_CONNECT	30	/* Attempt FastOpen with connect */
 #define TCP_ULP			31	/* Attach a ULP to a TCP connection */
 #define TCP_MD5SIG_EXT		32	/* TCP MD5 Signature with extensions */
+#define TCP_ZEROCOPY_RECEIVE	35	/* Map received data into a mmap()ed area */
 #ifdef CONFIG_MPTCP
 #define MPTCP_ENABLED		42
 #define MPTCP_SCHEDULER		43
@@ -324,6 +325,13 @@ struct tcp_diag_md5sig {
 	__u16	tcpm_keylen;
 	__be32	tcpm_addr[4];
 	__u8	tcpm_key[TCP_MD5SIG_MAXKEYLEN];
+};
+
+/* setsockopt/getsockopt(TCP_ZEROCOPY_RECEIVE) */
+struct tcp_zerocopy_receive {
+	__u64 address;		/* in: address of mapping */
+	__u32 length;		/* in/out: number of bytes to map/mapped */
+	__u32 recv_skip_hint;	/* out: amount of bytes to skip */
 };
 
 #endif /* _UAPI_LINUX_TCP_H */
