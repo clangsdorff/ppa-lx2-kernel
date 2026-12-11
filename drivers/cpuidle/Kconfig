@@ -44,6 +44,13 @@ config CPU_IDLE_GOV_LADDER
 config CPU_IDLE_GOV_MENU
 	bool "Menu governor (for tickless system)"
 
+config CPU_IDLE_GOV_TEO
+	bool "Timer events oriented (TEO) governor (for tickless systems)"
+	help
+	  Idle state selection based mostly on the time till the closest
+	  timer event. It is registered with a lower rating than menu, so
+	  menu stays the default when both are built in.
+
 config DT_IDLE_STATES
 	bool
 
