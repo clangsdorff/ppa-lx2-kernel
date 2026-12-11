@@ -8,6 +8,7 @@
 #include "fsverity_private.h"
 
 #include <linux/cred.h>
+#include <linux/export.h>
 #include <linux/key.h>
 #include <linux/slab.h>
 #include <linux/verification.h>
@@ -27,25 +28,28 @@ static int fsverity_require_signatures;
 static struct key *fsverity_keyring;
 
 /**
- * fsverity_verify_signature() - check a verity file's signature
- * @vi: the file's fsverity_info
- * @desc: the file's fsverity_descriptor
- * @desc_size: size of @desc
+ * __fsverity_verify_signature() - check a file digest's signature
+ * @inode: the file's inode
+ * @signature: PKCS#7 signature of the digest
+ * @sig_size: size of @signature, 0 if there is none
+ * @file_digest: the file's digest
+ * @digest_algorithm: FS_VERITY_HASH_ALG_* of the digest
  *
- * If the file's fs-verity descriptor includes a signature of the file
- * measurement, verify it against the certificates in the fs-verity keyring.
+ * Verify the signature against the certificates in the fs-verity keyring.
  *
  * Return: 0 on success (signature valid or not required); -errno on failure
  */
-int fsverity_verify_signature(const struct fsverity_info *vi,
-			      const struct fsverity_descriptor *desc,
-			      size_t desc_size)
+int __fsverity_verify_signature(const struct inode *inode, const u8 *signature,
+				size_t sig_size, const u8 *file_digest,
+				unsigned int digest_algorithm)
 {
-	const struct inode *inode = vi->inode;
-	const struct fsverity_hash_alg *hash_alg = vi->tree_params.hash_alg;
-	const u32 sig_size = le32_to_cpu(desc->sig_size);
+	const struct fsverity_hash_alg *hash_alg;
 	struct fsverity_signed_digest *d;
 	int err;
+
+	hash_alg = fsverity_get_hash_alg(inode, digest_algorithm);
+	if (IS_ERR(hash_alg))
+		return PTR_ERR(hash_alg);
 
 	if (sig_size == 0) {
 		if (fsverity_require_signatures) {
@@ -54,11 +58,6 @@ int fsverity_verify_signature(const struct fsverity_info *vi,
 			return -EPERM;
 		}
 		return 0;
-	}
-
-	if (sig_size > desc_size - sizeof(*desc)) {
-		fsverity_err(inode, "Signature overflows verity descriptor");
-		return -EBADMSG;
 	}
 
 	if (fsverity_keyring->keys.nr_leaves_on_tree == 0) {
@@ -83,10 +82,10 @@ int fsverity_verify_signature(const struct fsverity_info *vi,
 	memcpy(d->magic, "FSVerity", 8);
 	d->digest_algorithm = cpu_to_le16(hash_alg - fsverity_hash_algs);
 	d->digest_size = cpu_to_le16(hash_alg->digest_size);
-	memcpy(d->digest, vi->measurement, hash_alg->digest_size);
+	memcpy(d->digest, file_digest, hash_alg->digest_size);
 
 	err = verify_pkcs7_signature(d, sizeof(*d) + hash_alg->digest_size,
-				     desc->signature, sig_size,
+				     signature, sig_size,
 				     fsverity_keyring,
 				     VERIFYING_UNSPECIFIED_SIGNATURE,
 				     NULL, NULL);
@@ -107,8 +106,35 @@ int fsverity_verify_signature(const struct fsverity_info *vi,
 	}
 
 	pr_debug("Valid signature for file measurement %s:%*phN\n",
-		 hash_alg->name, hash_alg->digest_size, vi->measurement);
+		 hash_alg->name, hash_alg->digest_size, file_digest);
 	return 0;
+}
+EXPORT_SYMBOL_GPL(__fsverity_verify_signature);
+
+/**
+ * fsverity_verify_signature() - check a verity file's signature
+ * @vi: the file's fsverity_info
+ * @desc: the file's fsverity_descriptor
+ * @desc_size: size of @desc
+ *
+ * Return: 0 on success (signature valid or not required); -errno on failure
+ */
+int fsverity_verify_signature(const struct fsverity_info *vi,
+			      const struct fsverity_descriptor *desc,
+			      size_t desc_size)
+{
+	const u32 sig_size = le32_to_cpu(desc->sig_size);
+
+	if (sig_size > desc_size - sizeof(*desc)) {
+		fsverity_err(vi->inode,
+			     "Signature overflows verity descriptor");
+		return -EBADMSG;
+	}
+
+	return __fsverity_verify_signature(vi->inode, desc->signature, sig_size,
+					   vi->measurement,
+					   vi->tree_params.hash_alg -
+					   fsverity_hash_algs);
 }
 
 #ifdef CONFIG_SYSCTL
