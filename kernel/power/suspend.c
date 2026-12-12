@@ -630,12 +630,20 @@ static int enter_state(suspend_state_t state)
  * Check if the value of @state represents one of the supported states,
  * execute enter_state() and update system suspend statistics.
  */
+bool __weak hisifb_is_panel_power_on(void)
+{
+	return false;
+}
+
 int pm_suspend(suspend_state_t state)
 {
 	int error;
 
 	if (state <= PM_SUSPEND_ON || state >= PM_SUSPEND_MAX)
 		return -EINVAL;
+
+	if (state == PM_SUSPEND_MEM && hisifb_is_panel_power_on())
+		state = PM_SUSPEND_TO_IDLE;
 
 	pr_info("suspend entry (%s)\n", mem_sleep_labels[state]);
 	error = enter_state(state);
