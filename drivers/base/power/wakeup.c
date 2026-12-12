@@ -707,7 +707,8 @@ static void wakeup_source_report_event(struct wakeup_source *ws, bool hard)
 	if (!ws->active)
 		wakeup_source_activate(ws);
 
-	if (hard)
+	/* Kirin IRQF_NO_SUSPEND wake handlers report via non-hard wakeup sources */
+	if (hard || idle_should_enter_s2idle())
 		pm_system_wakeup();
 }
 
