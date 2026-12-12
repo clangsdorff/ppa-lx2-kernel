@@ -164,7 +164,8 @@ static irqreturn_t hisi_powerkey_handler(int irq, void *data)
 {
 	struct hisi_powerkey_info *info = (struct hisi_powerkey_info *)data;
 
-	__pm_wakeup_event(&info->pwr_wake_lock, jiffies_to_msecs(HZ));
+	/* hard event: nothing else ends s2idle for an IRQF_NO_SUSPEND line */
+	pm_wakeup_ws_event(&info->pwr_wake_lock, jiffies_to_msecs(HZ), true);
 
 	if (info->irq[0] == irq) {
 		pr_err("[%s] power key press interrupt!\n", __func__);

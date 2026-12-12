@@ -35,6 +35,7 @@
 #include <linux/hisi/hw_cmdline_parse.h>
 #include <pmic_interface.h>
 #include <linux/version.h>
+#include <linux/suspend.h>
 #include <linux/of_irq.h>
 #include <linux/hisi-spmi.h>
 #include <linux/of_hisi_spmi.h>
@@ -686,8 +687,10 @@ static irqreturn_t hisi_soc_rtc_interrupt(int irq, void *dev_id)
 	if (rtcmis) {
 		/* clear interrupt */
 		writel(rtcmis, ldata->soc_rtc_baseaddr + SOC_RTC_ICR);
-		if (rtcmis & SOC_RTCALARM_INT)
+		if (rtcmis & SOC_RTCALARM_INT) {
 			events |= (RTC_AF | RTC_IRQF);
+			pm_system_wakeup();
+		}
 		rtc_update_irq(ldata->rtc_dev, 1, events);
 
 		return IRQ_HANDLED;
