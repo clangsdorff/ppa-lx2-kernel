@@ -20,6 +20,7 @@
 #include <linux/init.h>
 #include <linux/workqueue.h>
 #include <linux/device.h>
+#include <linux/suspend.h>
 #include "hisi_frame_rate_ctrl.h"
 #include "hisi_mipi_dsi.h"
 
@@ -2960,6 +2961,15 @@ static int hisi_fb_resume(struct platform_device *pdev)
 */
 
 #ifdef CONFIG_PM_SLEEP
+static bool hisifd_s2idle_kept_on;
+
+bool hisifb_is_panel_power_on(void)
+{
+	struct hisi_fb_data_type *hisifd = hisifd_list[PRIMARY_PANEL_IDX];
+
+	return hisifd && hisifd->panel_power_on;
+}
+
 static int hisi_fb_pm_suspend(struct device *dev)
 {
 	struct hisi_fb_data_type *hisifd = NULL;
@@ -2979,12 +2989,52 @@ static int hisi_fb_pm_suspend(struct device *dev)
 
 	HISI_FB_INFO("fb%d, +.\n", hisifd->index);
 
+	if (hisifd->index == PRIMARY_PANEL_IDX &&
+	    pm_suspend_target_state == PM_SUSPEND_TO_IDLE &&
+	    hisifd->panel_power_on) {
+		if (hisifd->panel_info.esd_enable && hisifd->esd_ctrl.esd_inited) {
+			hrtimer_cancel(&hisifd->esd_ctrl.esd_hrtimer);
+			cancel_work_sync(&hisifd->esd_ctrl.esd_check_work);
+		}
+		hisifd_s2idle_kept_on = true;
+		HISI_FB_INFO("fb%d, keep on for s2idle.\n", hisifd->index);
+		return 0;
+	}
+
 	ret = hisi_fb_suspend_sub(hisifd);
 	if (ret != 0) {
 		HISI_FB_ERR("fb%d, failed to hisi_fb_suspend_sub! ret=%d\n", hisifd->index, ret);
 	}
 	hisifd->media_common_composer_sr_refcount = 0;
 	HISI_FB_INFO("fb%d, -.\n", hisifd->index);
+
+	return 0;
+}
+
+static int hisi_fb_pm_resume(struct device *dev)
+{
+	struct hisi_fb_data_type *hisifd;
+	unsigned int period;
+
+	if (!dev)
+		return 0;
+
+	hisifd = dev_get_drvdata(dev);
+	if (!hisifd || hisifd->index != PRIMARY_PANEL_IDX)
+		return 0;
+
+	if (!hisifd_s2idle_kept_on)
+		return 0;
+
+	hisifd_s2idle_kept_on = false;
+	if (hisifd->panel_info.esd_enable && hisifd->esd_ctrl.esd_inited &&
+	    hisifd->panel_power_on) {
+		period = hisifd->panel_info.esd_check_time_period
+			?: ESD_CHECK_TIME_PERIOD;
+		hrtimer_start(&hisifd->esd_ctrl.esd_hrtimer,
+			ktime_set(period / 1000, (period % 1000) * 1000000),
+			HRTIMER_MODE_REL);
+	}
 
 	return 0;
 }
@@ -3032,7 +3082,7 @@ static void hisi_fb_shutdown(struct platform_device *pdev)
 static struct dev_pm_ops hisi_fb_dev_pm_ops = {
 #ifdef CONFIG_PM_SLEEP
 	.suspend = hisi_fb_pm_suspend,
-	.resume = NULL,
+	.resume = hisi_fb_pm_resume,
 #endif
 };
 
