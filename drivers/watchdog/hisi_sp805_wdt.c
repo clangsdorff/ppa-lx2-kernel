@@ -45,6 +45,7 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/suspend.h>
 #include <linux/syscore_ops.h>
 #include <linux/version.h>
 #include <securec.h>
@@ -766,6 +767,58 @@ static struct syscore_ops sp805_wdt_syscore_ops = {
 	.resume = sp805_wdt_resume
 };
 
+#ifdef CONFIG_PM_SLEEP
+static bool sp805_wdt_s2idle_disabled;
+
+static int sp805_wdt_pm_suspend(struct device *dev)
+{
+	struct sp805_wdt *wdt = dev_get_drvdata(dev);
+	int ret;
+
+	if (!wdt || pm_suspend_target_state != PM_SUSPEND_TO_IDLE)
+		return 0;
+
+	if (!watchdog_active(&wdt->wdd) && !wdt->active)
+		return 0;
+
+	cancel_delayed_work_sync(&wdt->hisi_wdt_delayed_work);
+	ret = wdt_disable(&wdt->wdd);
+	if (ret)
+		return ret;
+
+	sp805_wdt_s2idle_disabled = true;
+	return 0;
+}
+
+static int sp805_wdt_pm_resume(struct device *dev)
+{
+	struct sp805_wdt *wdt = dev_get_drvdata(dev);
+	int ret;
+
+	if (!wdt || !sp805_wdt_s2idle_disabled)
+		return 0;
+
+	sp805_wdt_s2idle_disabled = false;
+	ret = wdt_enable(&wdt->wdd);
+	if (ret)
+		return ret;
+
+	if (cpu_online(0))
+		queue_delayed_work_on(0, wdt->hisi_wdt_wq,
+			&wdt->hisi_wdt_delayed_work, 0);
+	else
+		queue_delayed_work(wdt->hisi_wdt_wq,
+			&wdt->hisi_wdt_delayed_work, 0);
+
+	return 0;
+}
+
+static const struct dev_pm_ops sp805_wdt_dev_pm_ops = {
+	.suspend = sp805_wdt_pm_suspend,
+	.resume = sp805_wdt_pm_resume,
+};
+#endif
+
 
 static struct amba_id sp805_wdt_ids[] = {
 	{
@@ -780,7 +833,11 @@ MODULE_DEVICE_TABLE(amba, sp805_wdt_ids);
 static struct amba_driver sp805_wdt_driver = {
 	.drv = {
 		.name = MODULE_NAME,
+#ifdef CONFIG_PM_SLEEP
+		.pm = &sp805_wdt_dev_pm_ops,
+#else
 		.pm = NULL,
+#endif
 	},
 	.id_table = sp805_wdt_ids,
 	.probe = sp805_wdt_probe,
