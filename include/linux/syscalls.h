@@ -56,6 +56,7 @@ struct __sysctl_args;
 struct sysinfo;
 struct timespec;
 struct __kernel_timespec;
+struct futex_waitv;
 struct timeval;
 struct timex;
 struct timezone;
@@ -964,6 +965,10 @@ asmlinkage long sys_clone3(struct clone_args __user *uargs, size_t size);
 asmlinkage long sys_close_range(unsigned int fd, unsigned int max_fd,
 				unsigned int flags);
 asmlinkage long sys_process_mrelease(int pidfd, unsigned int flags);
+asmlinkage long sys_futex_waitv(struct futex_waitv __user *waiters,
+				unsigned int nr_futexes, unsigned int flags,
+				struct __kernel_timespec __user *timeout,
+				clockid_t clockid);
 asmlinkage long sys_process_madvise(int pidfd, const struct iovec __user *vec,
 				    size_t vlen, int behavior, unsigned int flags);
 

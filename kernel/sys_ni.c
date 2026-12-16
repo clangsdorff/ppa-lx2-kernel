@@ -61,6 +61,7 @@ cond_syscall(compat_sys_recvmmsg);
 cond_syscall(sys_socketcall);
 cond_syscall(sys_futex);
 cond_syscall(compat_sys_futex);
+cond_syscall(sys_futex_waitv);
 cond_syscall(sys_set_robust_list);
 cond_syscall(compat_sys_set_robust_list);
 cond_syscall(sys_get_robust_list);
