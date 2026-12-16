@@ -3,6 +3,7 @@
 #define _LINUX_FCNTL_H
 
 #include <uapi/linux/fcntl.h>
+#include <uapi/linux/openat2.h>
 
 /* list of all valid flags for the open/openat flags argument: */
 #define VALID_OPEN_FLAGS \
@@ -10,6 +11,17 @@
 	 O_APPEND | O_NDELAY | O_NONBLOCK | O_NDELAY | __O_SYNC | O_DSYNC | \
 	 FASYNC	| O_DIRECT | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | \
 	 O_NOATIME | O_CLOEXEC | O_PATH | __O_TMPFILE)
+
+/*
+ * List of all valid flags for the how->resolve argument. RESOLVE_BENEATH,
+ * RESOLVE_IN_ROOT and RESOLVE_CACHED are not implemented on this kernel.
+ */
+#define VALID_RESOLVE_FLAGS \
+	(RESOLVE_NO_XDEV | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS)
+
+/* List of all open_how "versions". */
+#define OPEN_HOW_SIZE_VER0	24 /* sizeof first published struct */
+#define OPEN_HOW_SIZE_LATEST	OPEN_HOW_SIZE_VER0
 
 #ifndef force_o_largefile
 #define force_o_largefile() (BITS_PER_LONG != 32)
