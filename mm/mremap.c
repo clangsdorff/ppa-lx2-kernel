@@ -277,7 +277,7 @@ static unsigned long move_vma(struct vm_area_struct *vma,
 	bool need_rmap_locks;
 	bool dontunmap = flags & MREMAP_DONTUNMAP;
 
-	if (dontunmap && (!vma_is_anonymous(vma) || (vma->vm_flags & VM_SHARED)))
+	if (dontunmap && (vma->vm_flags & (VM_DONTEXPAND | VM_PFNMAP)))
 		return -EINVAL;
 
 	/*
