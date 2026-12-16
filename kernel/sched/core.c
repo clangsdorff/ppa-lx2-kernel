@@ -1115,7 +1115,7 @@ static inline void enqueue_task(struct rq *rq, struct task_struct *p, int flags)
 
 	if (!(flags & ENQUEUE_RESTORE)) {
 		sched_info_queued(rq, p);
-		psi_enqueue(p, flags & ENQUEUE_WAKEUP);
+		psi_enqueue(p, (flags & ENQUEUE_WAKEUP) && !(flags & ENQUEUE_MIGRATED));
 	}
 
 	p->sched_class->enqueue_task(rq, p, flags);
@@ -3772,7 +3772,6 @@ void scheduler_tick(void)
 #ifdef CONFIG_HISI_ED_TASK
 	early_detection_notify(rq, wallclock);
 #endif
-	psi_task_tick(rq);
 
 	rq_unlock(rq, &rf);
 
@@ -4211,6 +4210,8 @@ static void __sched notrace __schedule(bool preempt)
 		 * finish_lock_switch().
 		 */
 		++*switch_count;
+
+		psi_sched_switch(prev, next, !task_on_rq_queued(prev));
 
 		trace_sched_switch(preempt, prev, next);
 
