@@ -2371,15 +2371,15 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 			int migratetype, bool cold, gfp_t gfp_flags)
 {
 	int i, alloced = 0;
+	struct page *pos, *n;
+	LIST_HEAD(tmp);
+	struct list_head *tail = &tmp;
 
 	spin_lock(&zone->lock);
 	for (i = 0; i < count; ++i) { /*lint !e574*/
 		struct page *page = __rmqueue(zone, order, migratetype, 0);
 		if (unlikely(page == NULL))
 			break;
-
-		if (unlikely(check_pcp_refill(page)))
-			continue;
 
 		/*
 		 * Split buddy pages returned by expand() are received here
@@ -2391,11 +2391,10 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 		 * properly.
 		 */
 		if (likely(!cold))
-			list_add(&page->lru, list);
+			list_add(&page->lru, tail);
 		else
-			list_add_tail(&page->lru, list);
-		list = &page->lru;
-		alloced++;
+			list_add_tail(&page->lru, tail);
+		tail = &page->lru;
 		if (is_migrate_cma(get_pcppage_migratetype(page)))
 			__mod_zone_page_state(zone, NR_FREE_CMA_PAGES,
 					      -(1 << order)); /*lint !e647*/
@@ -2409,6 +2408,24 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 	 */
 	__mod_zone_page_state(zone, NR_FREE_PAGES, -(i << order)); /*lint !e647*/
 	spin_unlock(&zone->lock);
+
+	/*
+	 * Pages are appended without checking to reduce the time holding
+	 * the zone lock. Check them right after the critical section.
+	 */
+	list_for_each_entry_safe(pos, n, &tmp, lru) {
+		if (unlikely(check_pcp_refill(pos))) {
+			list_del(&pos->lru);
+			continue;
+		}
+
+		alloced++;
+	}
+
+	if (likely(!cold))
+		list_splice(&tmp, list);
+	else
+		list_splice_tail(&tmp, list);
 	return alloced;
 }
 
