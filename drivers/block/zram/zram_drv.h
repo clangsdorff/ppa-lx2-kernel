@@ -51,6 +51,8 @@
  */
 #define ZRAM_FLAG_SHIFT 24
 
+#define ZRAM_COMP_PRIORITY_MASK	0x3
+
 /* Flags for zram pages (table[page_no].flags) */
 enum zram_pageflags {
 	/* zram slot is locked */
@@ -64,6 +66,9 @@ enum zram_pageflags {
 	ZRAM_INDIRECT_HANDLE,
 #endif
 	ZRAM_IDLE_FAST,	/* not accessed page since last idle_fast marking */
+	ZRAM_INCOMPRESSIBLE, /* none of the algorithms could compress it */
+	ZRAM_COMP_PRIORITY_BIT1, /* First bit of comp priority index */
+	ZRAM_COMP_PRIORITY_BIT2, /* Second bit of comp priority index */
 	__NR_ZRAM_PAGEFLAGS,
 };
 
@@ -125,6 +130,16 @@ struct zram_dedup {
 };
 #endif
 
+#ifdef CONFIG_ZRAM_MULTI_COMP
+#define ZRAM_PRIMARY_COMP	0U
+#define ZRAM_SECONDARY_COMP	1U
+#define ZRAM_MAX_COMPS	4U
+#else
+#define ZRAM_PRIMARY_COMP	0U
+#define ZRAM_SECONDARY_COMP	0U
+#define ZRAM_MAX_COMPS	1U
+#endif
+
 struct zram {
 	struct zram_table_entry *table;
 	struct zs_pool *mem_pool;
@@ -132,6 +147,11 @@ struct zram {
 	struct zram_dedup *dedup;
 #endif
 	struct zcomp *comp;
+#ifdef CONFIG_ZRAM_MULTI_COMP
+	struct zcomp *recomps[ZRAM_MAX_COMPS];
+	char recomp_algs[ZRAM_MAX_COMPS][CRYPTO_MAX_ALG_NAME];
+	s8 num_active_comps;
+#endif
 	struct gendisk *disk;
 	/* Prevent concurrent execution of device init */
 	struct rw_semaphore init_lock;
