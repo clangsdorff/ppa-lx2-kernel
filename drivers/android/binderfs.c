@@ -44,6 +44,9 @@
 /* Ensure that the initial ipc namespace always has devices available. */
 #define BINDERFS_MAX_MINOR_CAPPED (BINDERFS_MAX_MINOR - 4)
 
+/* 4.14 has no ida_alloc_max(), @end is exclusive here. */
+#define binderfs_ida_alloc(ida, end, gfp) ida_simple_get(ida, 0, end, gfp)
+
 static dev_t binderfs_dev;
 static DEFINE_MUTEX(binderfs_minors_mutex);
 static DEFINE_IDA(binderfs_minors);
@@ -117,7 +120,7 @@ static int binderfs_binder_device_create(struct inode *ref_inode,
 	/* Reserve new minor number for the new device. */
 	mutex_lock(&binderfs_minors_mutex);
 	if (++info->device_count <= info->mount_opts.max)
-		minor = ida_alloc_max(&binderfs_minors,
+		minor = binderfs_ida_alloc(&binderfs_minors,
 				      use_reserve ? BINDERFS_MAX_MINOR :
 						    BINDERFS_MAX_MINOR_CAPPED,
 				      GFP_KERNEL);
@@ -201,7 +204,7 @@ err:
 	kfree(device);
 	mutex_lock(&binderfs_minors_mutex);
 	--info->device_count;
-	ida_free(&binderfs_minors, minor);
+	ida_simple_remove(&binderfs_minors, minor);
 	mutex_unlock(&binderfs_minors_mutex);
 	iput(inode);
 
@@ -255,7 +258,7 @@ static void binderfs_evict_inode(struct inode *inode)
 
 	mutex_lock(&binderfs_minors_mutex);
 	--info->device_count;
-	ida_free(&binderfs_minors, device->miscdev.minor);
+	ida_simple_remove(&binderfs_minors, device->miscdev.minor);
 	mutex_unlock(&binderfs_minors_mutex);
 
 	if (refcount_dec_and_test(&device->ref)) {
@@ -430,7 +433,7 @@ static int binderfs_binder_ctl_create(struct super_block *sb)
 
 	/* Reserve a new minor number for the new device. */
 	mutex_lock(&binderfs_minors_mutex);
-	minor = ida_alloc_max(&binderfs_minors,
+	minor = binderfs_ida_alloc(&binderfs_minors,
 			      use_reserve ? BINDERFS_MAX_MINOR :
 					    BINDERFS_MAX_MINOR_CAPPED,
 			      GFP_KERNEL);
