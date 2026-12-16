@@ -1005,6 +1005,11 @@ static int nd_jump_root(struct nameidata *nd)
 int nd_jump_link(struct path *path)
 {
 	struct nameidata *nd = current->nameidata;
+
+	if (unlikely(nd->flags & LOOKUP_NO_MAGICLINKS)) {
+		path_put(path);
+		return -ELOOP;
+	}
 	path_put(&nd->path);
 
 	nd->path = *path;
