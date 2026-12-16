@@ -38,3 +38,28 @@ unsigned long _copy_to_user(void __user *to, const void *from, unsigned long n)
 }
 EXPORT_SYMBOL(_copy_to_user);
 #endif
+
+/**
+ * check_zeroed_user: check if a userspace buffer only contains zero bytes
+ * @from: Source address, in userspace.
+ * @size: Size of buffer.
+ *
+ * Returns:
+ *  * 0: There were non-zero bytes present in the buffer.
+ *  * 1: The buffer was full of zero bytes.
+ *  * -EFAULT: access to userspace failed.
+ */
+int check_zeroed_user(const void __user *from, size_t size)
+{
+	const unsigned char __user *p = from;
+	unsigned char val;
+
+	while (size--) {
+		if (get_user(val, p++))
+			return -EFAULT;
+		if (val)
+			return 0;
+	}
+	return 1;
+}
+EXPORT_SYMBOL(check_zeroed_user);
