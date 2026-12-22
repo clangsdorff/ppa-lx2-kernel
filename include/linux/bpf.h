@@ -134,6 +134,7 @@ enum bpf_arg_type {
 	ARG_PTR_TO_MAP_VALUE_OR_NULL,	/* pointer to stack used as map value or NULL */
 	ARG_PTR_TO_SOCK_COMMON,	/* pointer to sock_common */
 	ARG_PTR_TO_SOCKET,	/* pointer to bpf_sock (fullsock) */
+	ARG_PTR_TO_CTX_OR_NULL,	/* pointer to context or NULL */
 };
 
 /* type of values returned from helper functions */
