@@ -878,6 +878,23 @@ static bool reg_type_mismatch(enum bpf_reg_type src, enum bpf_reg_type prev)
 			       !reg_type_mismatch_ok(prev));
 }
 
+static bool register_is_const(struct bpf_reg_state *reg)
+{
+	return reg->type == SCALAR_VALUE && tnum_is_const(reg->var_off);
+}
+
+static void save_register_state(struct bpf_verifier_state *state,
+				int spi, struct bpf_reg_state *reg)
+{
+	int i;
+
+	state->stack[spi].spilled_ptr = *reg;
+	state->stack[spi].spilled_ptr.live |= REG_LIVE_WRITTEN;
+
+	for (i = 0; i < BPF_REG_SIZE; i++)
+		state->stack[spi].slot_type[i] = STACK_SPILL;
+}
+
 /* check_stack_read/write functions track spill/fill of registers,
  * stack boundary and alignment are checked in check_mem_access()
  */
@@ -886,6 +903,7 @@ static int check_stack_write(struct bpf_verifier_env *env,
 			     int size, int value_regno, int insn_idx)
 {
 	int i, slot = -off - 1, spi = slot / BPF_REG_SIZE, err;
+	struct bpf_reg_state *reg = NULL;
 
 	err = realloc_verifier_state(state, round_up(slot + 1, BPF_REG_SIZE),
 				     true);
@@ -901,18 +919,18 @@ static int check_stack_write(struct bpf_verifier_env *env,
 		return -EACCES;
 	}
 
-	if (value_regno >= 0 &&
-	    is_spillable_regtype(state->regs[value_regno].type)) {
+	if (value_regno >= 0)
+		reg = &state->regs[value_regno];
 
+	if (reg && size == BPF_REG_SIZE && register_is_const(reg) &&
+	    env->allow_ptr_leaks) {
+		save_register_state(state, spi, reg);
+	} else if (reg && is_spillable_regtype(reg->type)) {
 		/* register containing pointer is being spilled into stack */
 		if (size != BPF_REG_SIZE) {
 			verbose("invalid size of register spill\n");
 			return -EACCES;
 		}
-
-		/* save register state */
-		state->stack[spi].spilled_ptr = state->regs[value_regno];
-		state->stack[spi].spilled_ptr.live |= REG_LIVE_WRITTEN;
 
 		for (i = 0; i < BPF_REG_SIZE; i++) {
 			if (state->stack[spi].slot_type[i] == STACK_MISC &&
@@ -938,11 +956,14 @@ static int check_stack_write(struct bpf_verifier_env *env,
 				}
 				*poff = soff;
 			}
-			state->stack[spi].slot_type[i] = STACK_SPILL;
 		}
+		save_register_state(state, spi, reg);
 	} else {
-		/* regular write of data into stack */
+		/* regular write of data into stack destroys any spilled ptr */
 		state->stack[spi].spilled_ptr = (struct bpf_reg_state) {};
+		if (state->stack[spi].slot_type[0] == STACK_SPILL)
+			for (i = 0; i < BPF_REG_SIZE; i++)
+				state->stack[spi].slot_type[i] = STACK_MISC;
 
 		for (i = 0; i < size; i++)
 			state->stack[spi].slot_type[(slot - i) % BPF_REG_SIZE] =
@@ -970,6 +991,7 @@ static int check_stack_read(struct bpf_verifier_state *state, int off, int size,
 			    int value_regno)
 {
 	int i, slot = -off - 1, spi = slot / BPF_REG_SIZE;
+	struct bpf_reg_state *reg;
 	u8 *stype;
 
 	if (state->allocated_stack <= slot) {
@@ -978,11 +1000,18 @@ static int check_stack_read(struct bpf_verifier_state *state, int off, int size,
 		return -EACCES;
 	}
 	stype = state->stack[spi].slot_type;
+	reg = &state->stack[spi].spilled_ptr;
 
 	if (stype[0] == STACK_SPILL) {
 		if (size != BPF_REG_SIZE) {
-			verbose("invalid size of register spill\n");
-			return -EACCES;
+			if (reg->type != SCALAR_VALUE) {
+				verbose("invalid size of register fill\n");
+				return -EACCES;
+			}
+			if (value_regno >= 0)
+				mark_reg_unknown(state->regs, value_regno);
+			mark_stack_slot_read(state, spi);
+			return 0;
 		}
 		for (i = 1; i < BPF_REG_SIZE; i++) {
 			if (stype[(slot - i) % BPF_REG_SIZE] != STACK_SPILL) {
@@ -993,9 +1022,13 @@ static int check_stack_read(struct bpf_verifier_state *state, int off, int size,
 
 		if (value_regno >= 0) {
 			/* restore register state from stack */
-			state->regs[value_regno] = state->stack[spi].spilled_ptr;
-			mark_stack_slot_read(state, spi);
+			state->regs[value_regno] = *reg;
+			/* the spilled state lost its write mark if it was
+			 * saved before the last explored state
+			 */
+			state->regs[value_regno].live |= REG_LIVE_WRITTEN;
 		}
+		mark_stack_slot_read(state, spi);
 		return 0;
 	} else {
 		for (i = 0; i < size; i++) {
@@ -1645,7 +1678,7 @@ static int check_stack_boundary(struct bpf_verifier_env *env, int regno,
 {
 	struct bpf_verifier_state *state = env->cur_state;
 	struct bpf_reg_state *regs = state->regs;
-	int off, i, slot, spi;
+	int off, i, j, slot, spi;
 
 	if (regs[regno].type != PTR_TO_STACK) {
 		/* Allow zero-byte read from NULL, regardless of pointer type */
@@ -1688,15 +1721,24 @@ static int check_stack_boundary(struct bpf_verifier_env *env, int regno,
 	for (i = 0; i < access_size; i++) {
 		slot = -(off + i) - 1;
 		spi = slot / BPF_REG_SIZE;
-		if (state->allocated_stack <= slot ||
-		    state->stack[spi].slot_type[slot % BPF_REG_SIZE] !=
-			STACK_MISC) {
-			verbose("invalid indirect read from stack off %d+%d size %d\n",
-				off, i, access_size);
-			return -EACCES;
+		if (state->allocated_stack <= slot)
+			goto err;
+		if (state->stack[spi].slot_type[0] == STACK_SPILL &&
+		    state->stack[spi].spilled_ptr.type == SCALAR_VALUE) {
+			mark_stack_slot_read(state, spi);
+			__mark_reg_unknown(&state->stack[spi].spilled_ptr);
+			for (j = 0; j < BPF_REG_SIZE; j++)
+				state->stack[spi].slot_type[j] = STACK_MISC;
 		}
+		if (state->stack[spi].slot_type[slot % BPF_REG_SIZE] !=
+		    STACK_MISC)
+			goto err;
 	}
 	return 0;
+err:
+	verbose("invalid indirect read from stack off %d+%d size %d\n",
+		off, i, access_size);
+	return -EACCES;
 }
 
 static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
