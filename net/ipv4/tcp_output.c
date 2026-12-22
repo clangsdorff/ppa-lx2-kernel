@@ -3869,7 +3869,7 @@ int tcp_connect(struct sock *sk)
 #ifdef CONFIG_HW_WIFIPRO
 	int wifipro_dev_max_len = 0;
 #endif
-	tcp_call_bpf(sk, BPF_SOCK_OPS_TCP_CONNECT_CB);
+	tcp_call_bpf(sk, BPF_SOCK_OPS_TCP_CONNECT_CB, 0, NULL);
 
 #ifdef CONFIG_HW_NETQOS_SCHED
 	trace_netqos_trx(sk, 0, false, jiffies);
